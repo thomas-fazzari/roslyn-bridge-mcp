@@ -47,4 +47,5 @@ cp "${measurements[0]}" "$target/results.json"
   printf -- '- Raw measurements: [results.json](results.json)\n\n'
   cat "${reports[0]}"
 } >"$target/README.md"
+rumdl fmt --quiet "$target/README.md"
 printf 'Wrote %s\n' "$target"

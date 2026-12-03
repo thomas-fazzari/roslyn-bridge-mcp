@@ -6,7 +6,7 @@
 - Date: 2026-11-01
 - Raw measurements: [results.json](results.json)
 
-```
+```text
 
 BenchmarkDotNet v0.15.8, macOS 27.0 (26A428) [Darwin 27.0.0]
 Apple M4 Max, 1 CPU, 14 logical and 14 physical cores
@@ -18,8 +18,9 @@ Apple M4 Max, 1 CPU, 14 logical and 14 physical cores
 LaunchCount=3  RunStrategy=Monitoring  UnrollFactor=1
 
 ```
-| Type                  | Method               | Job  | InvocationCount | IterationCount | WarmupCount | Mean           | StdDev       | Median         | Max            | P95            | Median ratio | MannWhitney(10%) |
-|---------------------- |--------------------- |----- |---------------- |--------------- |------------ |---------------:|-------------:|---------------:|---------------:|---------------:|-------------:|----------------- |
+
+| Type                  | Method               | Job  | InvocationCount | IterationCount | WarmupCount |           Mean |       StdDev |         Median |            Max |            P95 | Median ratio | MannWhitney(10%) |
+| --------------------- | -------------------- | ---- | --------------- | -------------- | ----------- | -------------: | -----------: | -------------: | -------------: | -------------: | -----------: | ---------------- |
 | DiagnosticsBenchmarks | File                 | base | Default         | 20             | 3           |     1,186.0 μs |     433.4 μs |     1,080.9 μs |     3,068.0 μs |     1,443.5 μs |         1.00 | Baseline         |
 | DiagnosticsBenchmarks | File                 | head | Default         | 20             | 3           |     1,262.2 μs |     634.4 μs |     1,117.9 μs |     4,236.6 μs |     1,499.2 μs |         1.03 | Same             |
 |                       |                      |      |                 |                |             |                |              |                |                |                |              |                  |
