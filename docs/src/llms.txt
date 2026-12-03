@@ -44,7 +44,7 @@ SESSION AND RAW REQUESTS - Status, capabilities, reload and raw requests.
 SETUP
 -----
 If roslyn is absent from the available MCP tools, follow the installation guide:
-https://thomas-fazzari.github.io/roslyn-bridge-mcp/getting-started/
+https://thomas-fazzari.github.io/roslyn-bridge-mcp/getting-started.html
 This reference describes the tool API.
 
 DIAGNOSTICS

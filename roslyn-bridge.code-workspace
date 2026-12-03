@@ -7,21 +7,18 @@
     "editor.formatOnSave": true,
     "editor.formatOnSaveMode": "file",
     "files.associations": {
-      "bun.lock": "plaintext",
       "LICENSE": "plaintext",
       "NOTICE": "plaintext",
       "*.globalconfig": "properties",
       "*.csproj": "xml",
       "*.props": "xml",
       "*.slnx": "xml",
-      "*.mdx": "markdown",
     },
     "files.exclude": {
       ".mise": true,
       ".rumdl_cache": true,
       "**/artifacts": true,
       "**/bin": true,
-      "**/node_modules": true,
       "**/obj": true,
       "**/TestResults": true,
     },
@@ -31,10 +28,8 @@
       ".rumdl_cache/**": true,
       "**/artifacts/**": true,
       "**/bin/**": true,
-      "**/node_modules/**": true,
       "**/obj/**": true,
       "**/TestResults/**": true,
-      "docs/.astro/**": true,
       "docs/dist/**": true,
     },
     "search.exclude": {
@@ -42,10 +37,8 @@
       ".rumdl_cache/**": true,
       "**/artifacts/**": true,
       "**/bin/**": true,
-      "**/node_modules/**": true,
       "**/obj/**": true,
       "**/TestResults/**": true,
-      "docs/.astro/**": true,
       "docs/dist/**": true,
     },
     "[typescript]": {
@@ -54,7 +47,7 @@
     "[csharp][xml]": {
       "editor.defaultFormatter": "csharpier.csharpier-vscode",
     },
-    "[markdown][mdx]": {
+    "[markdown]": {
       "editor.defaultFormatter": "rvben.rumdl",
       "editor.wordWrap": "on",
     },
@@ -68,7 +61,6 @@
       "redhat.vscode-yaml",
       "rvben.rumdl",
       "tamasfe.even-better-toml",
-      "unifiedjs.vscode-mdx",
       "timonwong.shellcheck",
       "ms-vscode-remote.remote-containers",
     ],

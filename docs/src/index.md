@@ -1,6 +1,4 @@
----
-title: "Roslyn Bridge"
----
+# Roslyn Bridge
 
 C# diagnostics, navigation and refactoring for coding agents, backed by the official Roslyn language server.
 
@@ -8,6 +6,6 @@ C# diagnostics, navigation and refactoring for coding agents, backed by the offi
 - Find definitions, implementations, references and symbols.
 - Preview and apply renames, fixes and refactorings.
 
-[Get started](getting-started.mdx) to connect your project, or see [Usage](usage.mdx) for the tool reference.
+[Get started](getting-started.md) to connect your project, or see [Usage](usage.md) for the tool reference.
 
-The [agent reference](./llms.txt) provides plain-text API guides and JSON examples for diagnostics, navigation and edits.
+The [agent reference](llms.txt) gives the same reference in plain text, with JSON examples.

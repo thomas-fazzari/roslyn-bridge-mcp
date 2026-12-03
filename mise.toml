@@ -10,7 +10,7 @@ DO_NOT_TRACK = "1"
 
 [tools]
 "dotnet:csharpier" = "1.4.0"
-bun = "1.4.5"
+"github:rust-lang/mdBook" = "0.5.4"
 hk = "2.13.0"
 rumdl = "v0.3.5"
 shellcheck = "0.11.0"
@@ -20,8 +20,8 @@ shfmt = "3.14.1"
 includes = ["eng/tasks"]
 
 [tasks.install]
-description = "Restores the .NET and documentation dependencies"
-run = ["dotnet restore RoslynBridge.slnx", "bun install --cwd docs --frozen-lockfile"]
+description = "Restores the .NET dependencies"
+run = "dotnet restore RoslynBridge.slnx"
 
 [tasks.build]
 description = "Builds the solution with analyzers (CONFIGURATION defaults to Debug)"
@@ -63,13 +63,11 @@ run = "hk check --all"
 
 [tasks."docs:dev"]
 description = "Serves the documentation with live updates"
-dir = "docs"
-run = "bunx --bun astro dev --host 127.0.0.1 --port 5174"
+run = "mdbook serve docs --open"
 
 [tasks."docs:build"]
 description = "Builds the documentation site"
-dir = "docs"
-run = "bunx --bun astro build"
+run = "mdbook build docs"
 
 [tasks."docs:check"]
 description = "Lints Markdown, checks its formatting and builds the documentation"

@@ -10,8 +10,5 @@
   "remoteEnv": {
     "PATH": "/home/vscode/.local/share/mise/shims:/home/vscode/.dotnet/tools:${containerEnv:PATH}"
   },
-  "mounts": [
-    "source=roslyn-bridge-node-modules,target=${containerWorkspaceFolder}/docs/node_modules,type=volume"
-  ],
-  "postCreateCommand": "sudo chown vscode:vscode docs/node_modules && mise install && mise run install && dotnet tool install --global roslyn-language-server --version $(dotnet msbuild src/RoslynBridge/RoslynBridge.csproj -getProperty:RoslynServerVersion)"
+  "postCreateCommand": "mise install && mise run install && dotnet tool install --global roslyn-language-server --version $(dotnet msbuild src/RoslynBridge/RoslynBridge.csproj -getProperty:RoslynServerVersion)"
 }

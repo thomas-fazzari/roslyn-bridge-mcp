@@ -8,7 +8,7 @@ const run = promisify(execFile);
 const FORMAT_TIMEOUT_MS = 15_000;
 const FORMATTERS: [RegExp, string[]][] = [
   [/\.(?:cs|csx|csproj|props|targets|slnx)$/u, ["csharpier", "format"]],
-  [/\.mdx?$/u, ["rumdl", "fmt", "--silent"]],
+  [/\.md$/u, ["rumdl", "fmt", "--silent"]],
 ];
 
 function formatCommand(path: string): string[] | undefined {
