@@ -1,10 +1,20 @@
 #!/usr/bin/env bash
-#MISE description="Benchmarks a release tag against the previous tag (or BENCH_BASELINE) and writes bench/results/<tag>"
+#MISE description="Benchmarks a release tag against the last benchmarked release before it (or BENCH_BASELINE) and writes bench/results/<tag>"
 #MISE depends=["bench:fixtures"]
 set -euo pipefail
 
 tag="${1:?Usage: mise run bench:release <tag>}"
-baseline="${BENCH_BASELINE:-$(git describe --tags --abbrev=0 "$tag^")}"
+
+last_benchmarked_before() {
+  {
+    ls bench/results
+    printf '%s\n' "$1"
+  } |
+    sort -u -V |
+    awk -v tag="$1" '$0 == tag { print previous; exit } { previous = $0 }'
+}
+
+baseline="${BENCH_BASELINE:-$(last_benchmarked_before "$tag")}"
 results=artifacts/bench/results/results
 target="bench/results/$tag"
 
