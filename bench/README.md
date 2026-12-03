@@ -47,7 +47,7 @@ A benchmark shows `NA` when a call failed. The exception is in the BenchmarkDotN
 
 ## Release results
 
-When a published release changes performance, run its benchmarks against the previous tag:
+When a published release changes performance, run its benchmarks against the last release in `bench/results`:
 
 ```sh
 mise run bench:release v2.2.0
