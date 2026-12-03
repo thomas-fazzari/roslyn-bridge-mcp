@@ -6,5 +6,5 @@ using RoslynBridge.Benchmarks;
 
 var summaries = BenchmarkSwitcher
     .FromAssembly(typeof(BenchmarkConfig).Assembly)
-    .Run(args, BenchmarkConfig.Create());
+    .Run(args, BenchmarkConfig.Create(), CancellationToken.None);
 return summaries.SelectMany(summary => summary.Reports).Any(report => !report.Success) ? 1 : 0;
