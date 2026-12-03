@@ -28,6 +28,7 @@ publish() {
     source="$sources/$2"
     git worktree add --quiet --detach "$source" "$ref"
   fi
+  rm -rf "$destination"
   dotnet publish "$source/src/RoslynBridge/RoslynBridge.csproj" --configuration Release \
     --output "$destination" --verbosity quiet
 }

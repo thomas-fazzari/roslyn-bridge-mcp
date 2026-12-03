@@ -1,6 +1,6 @@
 [global]
 disable = ["MD013"]
-exclude = ["docs/dist", "bench/results"]
+exclude = ["docs/dist"]
 
 [MD060]
 enabled = true
