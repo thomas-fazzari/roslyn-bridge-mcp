@@ -499,6 +499,7 @@ internal sealed partial class SymbolResolver(RoslynSession session, WorkspacePat
         var matches = new List<WorkspaceMatch>();
         // Resolving a file checks each folder on disk, and a file declares many symbols
         var files = new Dictionary<string, WorkspaceFilePath?>(StringComparer.Ordinal);
+        var listings = new FolderListings();
         foreach (var result in results)
         {
             if (
@@ -524,7 +525,7 @@ internal sealed partial class SymbolResolver(RoslynSession session, WorkspacePat
         {
             if (!files.TryGetValue(uri, out var file))
             {
-                file = paths.TryGetWorkspaceFile(uri);
+                file = paths.TryGetWorkspaceFile(uri, listings);
                 files.Add(uri, file);
             }
 

@@ -120,19 +120,22 @@ internal sealed class WorkspacePaths(string root)
     /// <summary>
     /// Returns null for a location outside the workspace or behind a symbolic link.
     /// </summary>
-    public WorkspaceFilePath? TryGetWorkspaceFile(string uri)
+    public WorkspaceFilePath? TryGetWorkspaceFile(string uri, FolderListings? listings = null)
     {
         if (!Uri.TryCreate(uri, UriKind.Absolute, out var location) || !location.IsFile)
             return null;
 
-        return Resolve(LocalPath(location)).IsError(out _, out var file) ? null : file;
+        return ResolveCore(LocalPath(location), Spelling.OnDisk, listings)
+            .IsError(out _, out var file)
+            ? null
+            : file;
     }
 
     /// <summary>
     /// The workspace file at <paramref name="uri"/>, otherwise the URI itself.
     /// </summary>
-    public LocationFile LocationOf(string uri) =>
-        TryGetWorkspaceFile(uri) is { } file
+    public LocationFile LocationOf(string uri, FolderListings? listings = null) =>
+        TryGetWorkspaceFile(uri, listings) is { } file
             ? new LocationFile.Workspace(file)
             : new LocationFile.External(uri);
 
@@ -220,7 +223,11 @@ internal sealed class WorkspacePaths(string root)
         relative.EndsWith(suffix, StringComparison.Ordinal)
         && (relative.Length == suffix.Length || relative[^(suffix.Length + 1)] == '/');
 
-    private Result<WorkspaceFilePath> ResolveCore(string file, Spelling spelling)
+    private Result<WorkspaceFilePath> ResolveCore(
+        string file,
+        Spelling spelling,
+        FolderListings? listings = null
+    )
     {
         // Path APIs reject a null character with an ArgumentException, which would read as a bridge bug
         if (string.IsNullOrWhiteSpace(file) || file.Contains('\0', StringComparison.Ordinal))
@@ -242,6 +249,12 @@ internal sealed class WorkspacePaths(string root)
         for (var index = 0; index < parts.Length; index++)
         {
             var part = parts[index];
+            if (listings?.HasPlainEntry(current, part) is true)
+            {
+                current = Path.Combine(current, part);
+                continue;
+            }
+
             var keepsPart =
                 spelling is Spelling.Given
                 || (spelling is Spelling.GivenFileName && index == parts.Length - 1);
@@ -391,6 +404,51 @@ internal sealed class WorkspacePaths(string root)
         OnDisk = 0,
         GivenFileName = 1,
         Given = 2,
+    }
+}
+
+/// <summary>
+/// Lists each folder once while <see cref="WorkspacePaths"/> resolves the locations of one tool call.
+/// </summary>
+internal sealed class FolderListings
+{
+    private readonly Dictionary<string, HashSet<string>> _folders = [with(StringComparer.Ordinal)];
+
+    /// <summary>
+    /// Whether <paramref name="folder"/> holds an entry spelled exactly <paramref name="name"/> that is not a reparse point.
+    /// </summary>
+    /// <remarks>
+    /// Such an entry already has its on-disk casing and needs no link check (any other entry takes the full checks).
+    /// </remarks>
+    public bool HasPlainEntry(string folder, string name)
+    {
+        if (!_folders.TryGetValue(folder, out var entries))
+        {
+            entries = List(folder);
+            _folders.Add(folder, entries);
+        }
+
+        return entries.Contains(name);
+    }
+
+    private static HashSet<string> List(string folder)
+    {
+        try
+        {
+            return
+            [
+                with(StringComparer.Ordinal),
+                .. new FileSystemEnumerable<string>(
+                    folder,
+                    static (ref entry) => entry.FileName.ToString(),
+                    new EnumerationOptions { AttributesToSkip = FileAttributes.ReparsePoint }
+                ),
+            ];
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            return [with(StringComparer.Ordinal)];
+        }
     }
 }
 

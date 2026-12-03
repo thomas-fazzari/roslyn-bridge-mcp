@@ -76,8 +76,13 @@ internal sealed class UnusedHandler(
         [
             .. page.Concat(page.SelectMany(index => entries[index].Via)).Distinct(),
         ];
+        var listings = new FolderListings();
         var named = await resolver.NameAsync(
-            [.. indexes.Select(index => entries[index].Symbol.ToSymbolItem(paths))],
+            [
+                .. indexes.Select(index =>
+                    entries[index].Symbol.ToSymbolItem(paths, listings: listings)
+                ),
+            ],
             cancellationToken
         );
         return named.Map(items =>

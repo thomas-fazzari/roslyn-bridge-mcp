@@ -22,7 +22,7 @@ internal sealed record SymbolList(IReadOnlyList<SymbolItem> Items, int Total, in
         var remaining = page.Limit;
         var total = Count(symbols);
         return new SymbolList(
-            Page(symbols, paths, ref skipped, ref remaining),
+            Page(symbols, paths, new FolderListings(), ref skipped, ref remaining),
             total,
             page.NextOffset(total)
         );
@@ -41,6 +41,7 @@ internal sealed record SymbolList(IReadOnlyList<SymbolItem> Items, int Total, in
     private static List<SymbolItem> Page(
         LspSymbol[] symbols,
         WorkspacePaths paths,
+        FolderListings listings,
         ref int skipped,
         ref int remaining,
         string? parent = null
@@ -56,13 +57,17 @@ internal sealed record SymbolList(IReadOnlyList<SymbolItem> Items, int Total, in
             {
                 skipped--;
                 if (symbol.Children is { } listed)
-                    items.AddRange(Page(listed, paths, ref skipped, ref remaining, symbol.Name));
+                {
+                    items.AddRange(
+                        Page(listed, paths, listings, ref skipped, ref remaining, symbol.Name)
+                    );
+                }
 
                 continue;
             }
 
             remaining--;
-            var item = symbol.ToSymbolItem(paths, parent);
+            var item = symbol.ToSymbolItem(paths, parent, listings);
             // A document symbol range covers the whole declaration, while selectionRange is its name
             if (symbol is { SelectionRange: not null, Range: { } range })
                 item = item with { End = range.End.OneBased };
@@ -71,7 +76,14 @@ internal sealed record SymbolList(IReadOnlyList<SymbolItem> Items, int Total, in
             {
                 item = item with
                 {
-                    Children = Page(children, paths, ref skipped, ref remaining, symbol.Name),
+                    Children = Page(
+                        children,
+                        paths,
+                        listings,
+                        ref skipped,
+                        ref remaining,
+                        symbol.Name
+                    ),
                 };
             }
 
