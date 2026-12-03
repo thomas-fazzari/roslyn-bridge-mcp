@@ -1,8 +1,6 @@
----
-title: "Settings"
----
+# Settings
 
-A project can keep its bridge settings in a file at the workspace root. The file is read at startup and again by `lsp` with `action=reload`. It is meant to be committed, so every client and every teammate gets the same behavior.
+A project can keep its bridge settings in a file at the workspace root. The file is read at startup and again by `lsp` with `action=reload`. Commit it so that every client and every teammate uses the same settings.
 
 Put in the file what is true for the project. Put in arguments what depends on the machine. The file cannot set `--workspace`, `--server` or `--dotnet-root`, because a cloned repository must not choose which program runs.
 
@@ -31,7 +29,7 @@ The file is `.roslyn-bridge.json`. The bridge looks only in the workspace root. 
 
 ## Precedence
 
-A setting comes from the first source that gives it, in this order: an argument then this file, then the default.
+An argument wins over the file, and the file wins over the default.
 
 `exclude` is the exception. The folders of the file and of every `--exclude` argument add to the built-in list. The bridge then ignores these folders when it resolves a file name, watches files, checks edits and scans for diagnostics. Roslyn still loads the projects it finds there, unless `solution` or `projects` limit the load.
 
@@ -39,7 +37,7 @@ A `severity` in a `diagnostics` call always wins.
 
 ## Choosing what Roslyn loads
 
-Without `solution` and `projects`, Roslyn finds what to load itself, which loads every solution and project at the workspace root.
+Without `solution` and `projects`, Roslyn loads every solution and project it finds at the workspace root.
 
 `solution` loads only that solution. `projects` loads only those projects. A file that sets both is invalid. Paths are relative to the workspace root and must stay inside it.
 

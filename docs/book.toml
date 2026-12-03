@@ -1,0 +1,21 @@
+[book]
+title = "Roslyn Bridge"
+description = "C# diagnostics, navigation and refactoring for coding agents."
+language = "en"
+
+[build]
+build-dir = "dist"
+create-missing = false
+
+[output.html]
+site-url = "/roslyn-bridge-mcp/"
+git-repository-url = "https://github.com/thomas-fazzari/roslyn-bridge-mcp"
+default-theme = "light"
+preferred-dark-theme = "navy"
+no-section-label = true
+additional-css = ["custom.css"]
+
+[output.html.redirect]
+"/getting-started/index.html" = "../getting-started.html"
+"/settings/index.html" = "../settings.html"
+"/usage/index.html" = "../usage.html"

@@ -60,8 +60,6 @@
 # Generated files and local settings stay ignored inside allowed dirs
 **/bin/
 **/obj/
-**/node_modules/
-/docs/.astro/
 /docs/dist/
 **/TestResults/
 **/BenchmarkDotNet.Artifacts/

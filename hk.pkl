@@ -10,9 +10,7 @@ local linters = new Mapping<String, Step> {
     check = "csharpier check {{files}}"
     fix = "csharpier format {{files}}"
   }
-  ["rumdl"] = (Builtins.rumdl) {
-    glob = List("**/*.md", "**/*.mdx")
-  }
+  ["rumdl"] = Builtins.rumdl
   ["shellcheck"] = Builtins.shellcheck
   ["shfmt"] = Builtins.shfmt
 }

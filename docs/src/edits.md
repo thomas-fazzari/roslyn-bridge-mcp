@@ -1,0 +1,53 @@
+# Edits
+
+The `edit` tool returns an edit preview whose first line is its proposal ID. Apply that preview with the same action:
+
+```json
+{ "action": "rename", "proposalId": "id-from-preview", "apply": true }
+```
+
+For `rename`, a `newName` that Roslyn rejects, such as a name with a dot, returns the error `invalid_request`.
+
+## Code actions
+
+Request the listing with `action=code_actions`, then send its proposal ID and zero-based `actionIndex` to resolve a preview.
+Apply the preview with its new proposal ID. Set `endLine` and `endCharacter` when an action needs a selection.
+Some Roslyn commands reveal their edits only when executed.
+
+To fix a diagnostic without its position, pass its code as `diagnostic` with `file`, and optionally `line`.
+The listing then shows only the fixes for its first occurrence.
+Nested actions appear as one entry per choice, titled with their menu path, such as `Introduce parameter for 'x' > into new overload`.
+A fix-all action appears once per scope, such as `Fix All: Remove unnecessary usings (Document)`, and fixes every occurrence in that scope.
+Entries under `Suppress or configure issues` are hidden, and a final line counts them. Set `all` to list them. Indexes count hidden entries, so they stay the same with `all` and can skip numbers without it.
+
+`apply: true` also works without a preview: on a fresh `rename`, on a code action listing with `actionIndex`, or on a fresh `code_actions` request with `actionIndex`.
+
+## Previews
+
+A preview lists each file operation, followed by its changed excerpts with their one-based start:
+
+```text
+proposal 3f2a9c: 1 file, not applied
+change src/Calculator.cs
+@@ 12:9
+- int Add(int a, int b)
++ int Compute(int a, int b)
+```
+
+Excerpts keep some unchanged context. A `preview truncated:` line marks changes that exceed the comparison or display limits.
+The preview response is limited to 32 000 characters. A `truncated:` line marks omitted files.
+These limits apply to the preview only. Applying writes the whole edit.
+
+Proposals expire after five minutes. A reload or a Roslyn restart discards them. A proposal becomes stale when a file it edits changes, or when a project, props, solution or editorconfig file changes.
+On `stale_edit`, request a new preview. Changes to other source files keep the proposal valid.
+After an applied file creation or rename, the bridge waits for Roslyn to attach the new file to its project, and reloads Roslyn only if that takes too long.
+
+## Receipts
+
+Applying returns a receipt without source excerpts.
+The first line says whether the writes finished and whether Roslyn was refreshed. One line per completed operation follows, so a path can appear more than once.
+If a later step fails, the response starts with the error and the failed step, followed by the receipt of completed writes.
+Inspect both before retrying. After an application failure, the bridge reloads Roslyn on the next request.
+Large receipts keep their totals and end with a `truncated:` line when some operations are omitted. An oversized command result is omitted.
+A successful receipt ends with the errors and warnings of the changed C# files, in the `diagnostics` format, so checking the edit needs no further call.
+The bridge skips the check above 128 changed files or when it fails. Run `diagnostics` on the changed files then.
