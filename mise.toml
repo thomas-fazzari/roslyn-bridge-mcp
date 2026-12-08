@@ -11,10 +11,10 @@ DO_NOT_TRACK = "1"
 [tools]
 "dotnet:csharpier" = "1.4.2"
 "github:rust-lang/mdBook" = "0.5.4"
-hk = "2.14.0"
-rumdl = "v0.3.10"
-shellcheck = "0.11.0"
-shfmt = "3.14.1"
+hk = "2.15.0"
+rumdl = "v0.3.11"
+shellcheck = "0.12.0"
+shfmt = "3.15.0"
 
 [task_config]
 includes = ["eng/tasks"]
