@@ -1,6 +1,6 @@
 # Contributing
 
-[ARCHITECTURE.md](ARCHITECTURE.md) explains the design. [AGENTS.md](AGENTS.md) states the code and test rules.
+[docs/architecture.md](docs/architecture.md) explains the design. [AGENTS.md](AGENTS.md) states the code and test rules.
 
 ## Setup
 

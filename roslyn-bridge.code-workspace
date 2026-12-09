@@ -41,6 +41,16 @@
       "**/TestResults/**": true,
       "docs/dist/**": true,
     },
+    "explorer.fileNesting.enabled": true,
+    "explorer.fileNesting.expand": false,
+    "explorer.fileNesting.patterns": {
+      "mise.toml": "mise.lock, global.json, hk.pkl, .rumdl.toml",
+      "LICENSE": "NOTICE, THIRD_PARTY_NOTICES.md",
+      ".gitignore": ".gitattributes",
+      "*.slnx": "${capture}.*.slnf, Directory.Build.props, Directory.Build.targets, Directory.Packages.props, nuget.config, .roslyn-bridge.json",
+      "*.csproj": "packages.lock.json",
+      "*.cs": "${capture}.*.cs",
+    },
     "[typescript]": {
       "js/ts.validate.enabled": false,
     },
