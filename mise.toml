@@ -49,6 +49,18 @@ run = "hk fix --all"
 description = "Packs the .NET tool package into artifacts/nupkg (APP_VERSION is optional)"
 run = 'dotnet pack src/RoslynBridge/RoslynBridge.csproj --configuration Release -p:Version="${APP_VERSION:-0.0.0-dev}" --output artifacts/nupkg'
 
+[tasks.inspect]
+description = "Opens MCP Inspector on the Debug build (WORKSPACE defaults to this repository)"
+depends = ["build"]
+run = 'npx -y @modelcontextprotocol/inspector@2.19.0 -e DOTNET_ROOT="${DOTNET_ROOT:-$(mise where dotnet)}" -- src/RoslynBridge/bin/Debug/net11.0/RoslynBridge --workspace "${WORKSPACE:-$PWD}"'
+
+[tasks.dev-tool]
+description = "Publishes a snapshot of the server to artifacts/dev-tool for an MCP client"
+run = [
+  "rm -rf artifacts/dev-tool",
+  "dotnet publish src/RoslynBridge/RoslynBridge.csproj --configuration Release --output artifacts/dev-tool",
+]
+
 [tasks."hooks:install"]
 description = "Installs the Git hooks"
 run = "hk install --mise"
