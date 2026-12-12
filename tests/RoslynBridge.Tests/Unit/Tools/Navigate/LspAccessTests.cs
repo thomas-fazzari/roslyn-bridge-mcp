@@ -6,7 +6,7 @@ using RoslynBridge.Lsp.Protocol;
 using static RoslynBridge.Tests.Fakes.LspLocationJson;
 using static RoslynBridge.Tests.Unit.TestHelpers;
 
-namespace RoslynBridge.Tests.Unit.Tools;
+namespace RoslynBridge.Tests.Unit.Tools.Navigate;
 
 public sealed class LspAccessTests : TempWorkspaceTests
 {

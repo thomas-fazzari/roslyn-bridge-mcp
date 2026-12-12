@@ -6,7 +6,7 @@ using RoslynBridge.Tests.Fakes;
 using static RoslynBridge.Tests.Fakes.LspSymbolJson;
 using static RoslynBridge.Tests.Unit.TestHelpers;
 
-namespace RoslynBridge.Tests.Unit.Tools;
+namespace RoslynBridge.Tests.Unit.Tools.Navigate;
 
 public sealed class AmbiguousSymbolTests : TempWorkspaceTests
 {

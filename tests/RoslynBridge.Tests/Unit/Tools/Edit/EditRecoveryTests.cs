@@ -6,7 +6,7 @@ using RoslynBridge.Tests.Assertions;
 using StreamJsonRpc;
 using static RoslynBridge.Tests.Unit.TestHelpers;
 
-namespace RoslynBridge.Tests.Unit.Tools;
+namespace RoslynBridge.Tests.Unit.Tools.Edit;
 
 public sealed class EditRecoveryTests : TempWorkspaceTests
 {

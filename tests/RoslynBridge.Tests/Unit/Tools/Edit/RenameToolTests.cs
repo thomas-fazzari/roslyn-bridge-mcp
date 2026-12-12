@@ -10,7 +10,7 @@ using RoslynBridge.Tests.Assertions;
 using RoslynBridge.Tests.Fakes;
 using static RoslynBridge.Tests.Unit.TestHelpers;
 
-namespace RoslynBridge.Tests.Unit.Tools;
+namespace RoslynBridge.Tests.Unit.Tools.Edit;
 
 public sealed class RenameToolTests : TempWorkspaceTests
 {

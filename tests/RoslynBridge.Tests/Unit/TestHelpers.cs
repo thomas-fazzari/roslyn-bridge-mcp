@@ -76,6 +76,9 @@ internal static class TestHelpers
             return server;
         };
 
+    public static LspRequest SymbolQuery() =>
+        new() { Action = LspAction.Symbols, Query = "Greeter" };
+
     public static string ResponseText(CallToolResult response)
     {
         response.StructuredContent.Should().BeNull();

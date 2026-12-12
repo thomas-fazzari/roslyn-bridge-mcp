@@ -1,12 +1,13 @@
 // SPDX-FileCopyrightText: 2026 Thomas Fazzari
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+using RoslynBridge.Features.Edit.CodeActions;
 using RoslynBridge.Lsp.Protocol;
 using RoslynBridge.Tests.Assertions;
 using StreamJsonRpc;
 using static RoslynBridge.Tests.Unit.TestHelpers;
 
-namespace RoslynBridge.Tests.Unit.Tools;
+namespace RoslynBridge.Tests.Unit.Tools.Edit;
 
 public sealed class CodeActionToolTests : TempWorkspaceTests
 {
@@ -14,6 +15,7 @@ public sealed class CodeActionToolTests : TempWorkspaceTests
     private const string NULL_OPERATION = "null-operation";
     private const string RENAME_WITHOUT_NEW_URI = "rename-without-new-uri";
     private const string NULL_TEXT_EDIT = "null-text-edit";
+    private const string SOURCE_TEXT = "class A {}\nclass B {}\nclass C {}\nclass D {}\n";
 
     [Fact]
     public async Task ListingFlattensNestedActionsAndResolvesFixAllByScopeAsync()
@@ -191,6 +193,48 @@ public sealed class CodeActionToolTests : TempWorkspaceTests
     }
 
     // Each edit starts with a valid change, so a write before the fault would show
+    [Fact]
+    public async Task CodeActionListingHidesSuppressionsButKeepsTheIndexesAsync()
+    {
+        await WriteFileAsync(Root, SOURCE_FILE, SOURCE_TEXT);
+        await using var session = CreateSession(
+            Root,
+            FakeServer(server =>
+                server.Handle = (method, _) =>
+                    Task.FromResult<JsonNode?>(
+                        method is LspMethods.TEXT_DOCUMENT_CODE_ACTION
+                            ? FixesAroundASuppressionGroup()
+                            : null
+                    )
+            )
+        );
+        using var tool = CreateTool(Root, session);
+        var request = new LspRequest
+        {
+            Action = LspAction.CodeActions,
+            File = SOURCE_FILE,
+            Line = 1,
+            Character = 1,
+        };
+
+        var hidden = ResultLines.Lines(ResponseText(await tool.ExecuteAsync(request, TestCt)));
+        var all = ResultLines.Lines(
+            ResponseText(await tool.ExecuteAsync(request with { All = true }, TestCt))
+        );
+
+        hidden.Skip(1).SkipLast(1).Should().Equal("0 quickfix Remove it", "4 quickfix Add it");
+        hidden[^1].Should().StartWith("3 ");
+        all.Skip(1)
+            .Should()
+            .Equal(
+                "0 quickfix Remove it",
+                $"1 {CodeActionsHandler.SUPPRESSION_GROUP} > Suppress X > in Source",
+                $"2 {CodeActionsHandler.SUPPRESSION_GROUP} > Configure X severity > Error",
+                $"3 {CodeActionsHandler.SUPPRESSION_GROUP} > Configure X severity > Warning",
+                "4 quickfix Add it"
+            );
+    }
+
     private static JsonObject MalformedEdit(string fault, string path)
     {
         var valid = TextEdit(0, 6, 0, 7, "B");
@@ -259,6 +303,49 @@ public sealed class CodeActionToolTests : TempWorkspaceTests
                 },
                 ["data"] = fixAllData,
             },
+        ];
+    }
+
+    private static JsonArray FixesAroundASuppressionGroup()
+    {
+        static JsonObject Fix(string title) =>
+            new()
+            {
+                ["title"] = title,
+                ["kind"] = "quickfix",
+                ["data"] = new JsonObject { ["CodeActionPath"] = new JsonArray(title) },
+            };
+
+        static JsonObject Suppression(string title, params string[] path) =>
+            new()
+            {
+                ["title"] = title,
+                ["data"] = new JsonObject
+                {
+                    ["CodeActionPath"] = new JsonArray([
+                        .. path.Prepend(CodeActionsHandler.SUPPRESSION_GROUP)
+                            .Select(part => (JsonNode)part),
+                    ]),
+                },
+            };
+
+        return
+        [
+            Fix("Remove it"),
+            new JsonObject
+            {
+                ["title"] = CodeActionsHandler.SUPPRESSION_GROUP,
+                ["kind"] = "quickfix",
+                ["data"] = new JsonObject
+                {
+                    ["NestedCodeActions"] = new JsonArray(
+                        Suppression("in Source", "Suppress X", "in Source"),
+                        Suppression("Error", "Configure X severity", "Error"),
+                        Suppression("Warning", "Configure X severity", "Warning")
+                    ),
+                },
+            },
+            Fix("Add it"),
         ];
     }
 }
