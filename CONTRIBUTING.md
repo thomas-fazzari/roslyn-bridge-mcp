@@ -1,6 +1,6 @@
 # Contributing
 
-[docs/architecture.md](docs/architecture.md) explains the design. [AGENTS.md](AGENTS.md) states the code and test rules.
+Read [the architecture](docs/architecture.md) and [the code and test rules](AGENTS.md) before your first change.
 
 ## Setup
 
@@ -37,6 +37,12 @@ To try a local package, run `mise run pack`, then install it from `artifacts/nup
 ```sh
 dotnet tool install ThomasFazzari.RoslynBridge --tool-path DIRECTORY --add-source artifacts/nupkg --version "[0.0.0-dev]"
 ```
+
+## Try the server
+
+`mise run inspect` builds the Debug configuration and opens the [MCP Inspector](https://github.com/modelcontextprotocol/inspector) on it. Set `WORKSPACE` to open another C# workspace. After a change, run `mise run build` and select **Restart** in the Inspector.
+
+`mise run dev-tool` publishes a snapshot of the server to `artifacts/dev-tool`. Point an MCP client at `artifacts/dev-tool/RoslynBridge`, and reconnect it after each new snapshot. A build does not change the snapshot, so the client keeps working while the code does not compile.
 
 [bench/README.md](bench/README.md) explains how to run the benchmarks and read their results.
 

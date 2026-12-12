@@ -30,12 +30,12 @@ internal static class FeatureServices
     {
         public IMcpServerBuilder WithFeatureTools() =>
             builder.WithTools([
-                IRoslynTool.Create<NavigateTool>(),
-                IRoslynTool.Create<BulkNavigateTool>(),
-                IRoslynTool.Create<SymbolsTool>(),
-                IRoslynTool.Create<DiagnosticsTool>(),
-                IRoslynTool.Create<EditTool>(),
-                IRoslynTool.Create<ServerTool>(),
+                ToolFactory.Create<NavigateTool>(),
+                ToolFactory.Create<BulkNavigateTool>(),
+                ToolFactory.Create<SymbolsTool>(),
+                ToolFactory.Create<DiagnosticsTool>(),
+                ToolFactory.Create<EditTool>(),
+                ToolFactory.Create<ServerTool>(),
             ]);
     }
 }
