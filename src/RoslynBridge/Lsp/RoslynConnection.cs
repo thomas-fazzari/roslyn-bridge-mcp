@@ -36,22 +36,20 @@ internal sealed partial class RoslynConnection(
     private JsonRpc? _rpc;
     private Task? _stderrTask;
 
+    private bool _restartRequired;
+
     public JsonObject? Capabilities { get; private set; }
 
-    public bool IsAlive
-    {
-        get =>
-            !field
-            && !server.HasExited
-            && _rpc is { IsDisposed: false, Completion.IsCompleted: false };
-        private set;
-    }
+    public bool IsAlive =>
+        !_restartRequired
+        && !server.HasExited
+        && _rpc is { IsDisposed: false, Completion.IsCompleted: false };
 
     public LoadProgress? Progress => callbacks.Progress;
 
     public ImmutableArray<ProjectIssue> ProjectIssues => callbacks.ProjectIssues;
 
-    public void RequireRestart() => IsAlive = true;
+    public void RequireRestart() => _restartRequired = true;
 
     public Task<Result> StartAsync(CancellationToken cancellationToken)
     {
@@ -110,7 +108,7 @@ internal sealed partial class RoslynConnection(
         }
         catch (Exception exception) when (exception is ConnectionLostException or IOException)
         {
-            IsAlive = true;
+            RequireRestart();
             return ToolError.Io(
                 await WithStderrAsync($"Roslyn exited during '{method}'.", cancellationToken)
             );
@@ -118,7 +116,7 @@ internal sealed partial class RoslynConnection(
         catch (OperationCanceledException)
         {
             // A canceled write may still reach Roslyn, so document versions are untrusted until a reload
-            IsAlive = true;
+            RequireRestart();
             throw;
         }
     }
@@ -178,7 +176,7 @@ internal sealed partial class RoslynConnection(
         catch (Exception exception) when (exception is ConnectionLostException or IOException)
         {
             // A write to a dead process fails with a broken pipe before the connection loss is noticed
-            IsAlive = true;
+            RequireRestart();
             return ToolError.Io(
                 await WithStderrAsync($"Roslyn exited during '{method}'.", cancellationToken)
             );
