@@ -159,7 +159,7 @@ internal sealed partial class SymbolResolver(RoslynSession session, WorkspacePat
         CancellationToken cancellationToken
     ) =>
         (await DocumentSymbolsAsync([file], cancellationToken)).Map(documents =>
-            Declarations(documents[0].Symbols, file, container: null, containerDisplay: null)
+            Declarations(documents)
                 .Select(declared => declared.Declaration)
                 .Where(declaration => declaration.FirstLine <= line && line <= declaration.LastLine)
                 .MinBy(declaration => declaration.LastLine - declaration.FirstLine)
@@ -202,15 +202,7 @@ internal sealed partial class SymbolResolver(RoslynSession session, WorkspacePat
         SymbolName requested
     )
     {
-        var candidates = documents
-            .SelectMany(document =>
-                Declarations(
-                    document.Symbols,
-                    document.File,
-                    container: null,
-                    containerDisplay: null
-                )
-            )
+        var candidates = Declarations(documents)
             .Where(declared => !declared.IsConstructor || requested.Parameters is not null)
             .ToList();
         var exact = candidates
@@ -300,15 +292,7 @@ internal sealed partial class SymbolResolver(RoslynSession session, WorkspacePat
                 cancellationToken
             )
         ).Map(documents =>
-            documents
-                .SelectMany(document =>
-                    Declarations(
-                        document.Symbols,
-                        document.File,
-                        container: null,
-                        containerDisplay: null
-                    )
-                )
+            Declarations(documents)
                 .Where(declared =>
                     declared.Name.Segments.Length == type.Segments.Length + 1
                     && declared
@@ -351,6 +335,13 @@ internal sealed partial class SymbolResolver(RoslynSession session, WorkspacePat
 
         return documents;
     }
+
+    private static IEnumerable<DeclaredSymbol> Declarations(
+        IEnumerable<(WorkspaceFilePath File, LspSymbol[] Symbols)> documents
+    ) =>
+        documents.SelectMany(document =>
+            Declarations(document.Symbols, document.File, container: null, containerDisplay: null)
+        );
 
     // Namespaces only qualify their members, so they are not declarations here
     private static IEnumerable<DeclaredSymbol> Declarations(
@@ -453,16 +444,11 @@ internal sealed partial class SymbolResolver(RoslynSession session, WorkspacePat
 
         var found = new Dictionary<SourceLocation, SymbolDeclaration>();
 
-        foreach (var (file, symbols) in documents)
+        foreach (var declared in Declarations(documents))
         {
-            foreach (
-                var declared in Declarations(symbols, file, container: null, containerDisplay: null)
-            )
-            {
-                var declaration = declared.Declaration;
-                if (wanted.Contains(declaration.Location))
-                    found.TryAdd(declaration.Location, declaration);
-            }
+            var declaration = declared.Declaration;
+            if (wanted.Contains(declaration.Location))
+                found.TryAdd(declaration.Location, declaration);
         }
 
         return found;
