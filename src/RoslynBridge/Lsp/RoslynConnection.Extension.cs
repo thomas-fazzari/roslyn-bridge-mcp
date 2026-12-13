@@ -22,14 +22,17 @@ internal sealed partial class RoslynConnection
         "RoslynBridge.Extension.dll"
     );
 
-    private static readonly string[] _documentMessages =
+    private static readonly ExtensionHandler[] _documentHandlers =
     [
-        REFERENCES_MESSAGE,
-        CALLERS_MESSAGE,
-        CALLEES_MESSAGE,
-        EXPRESSION_MESSAGE,
+        new(REFERENCES_MESSAGE, "references (uses the LSP request)"),
+        new(CALLERS_MESSAGE, "callers (uses the LSP request)"),
+        new(CALLEES_MESSAGE, "callees (uses the LSP request)"),
+        new(EXPRESSION_MESSAGE, "expression (unavailable)"),
     ];
-    private static readonly string[] _workspaceMessages = [UNUSED_MESSAGE];
+    private static readonly ExtensionHandler[] _workspaceHandlers =
+    [
+        new(UNUSED_MESSAGE, "unused (unavailable)"),
+    ];
 
     // A failing handler leaves the others active, and bulk_navigate dispatches concurrently
     private readonly ConcurrentDictionary<string, byte> _activeDocumentMessages = new(
@@ -130,11 +133,8 @@ internal sealed partial class RoslynConnection
             };
         }
 
-        if (ReadDispatch(result).IsError(out var invalidDispatch, out var dispatch))
-            return UnusedFailure(invalidDispatch.Message);
-
-        if (dispatch.Answer is not { } response)
-            return UnusedFailure(dispatch.Error);
+        if (ExtensionDispatch.ReadAnswer(result).IsError(out var noAnswer, out var response))
+            return UnusedFailure(noAnswer.Message);
 
         if (LspJson.Parse<UnusedReport>(response).IsError(out var invalid, out var report))
             return invalid;
@@ -175,7 +175,6 @@ internal sealed partial class RoslynConnection
         bool disableOnFailure,
         CancellationToken cancellationToken
     )
-        where T : IExtensionAnswer<T>
     {
         if (!_activeDocumentMessages.ContainsKey(messageName))
         {
@@ -202,11 +201,8 @@ internal sealed partial class RoslynConnection
                 : error;
         }
 
-        if (ReadDispatch(result).IsError(out var invalidDispatch, out var dispatch))
-            return DocumentMessageFailure(messageName, invalidDispatch.Message, disableOnFailure);
-
-        if (dispatch.Answer is not { } response)
-            return DocumentMessageFailure(messageName, dispatch.Error, disableOnFailure);
+        if (ExtensionDispatch.ReadAnswer(result).IsError(out var noAnswer, out var response))
+            return DocumentMessageFailure(messageName, noAnswer.Message, disableOnFailure);
 
         return LspJson.Parse<T>(response).IsError(out var invalid, out var answer)
             ? DocumentMessageFailure(messageName, invalid.Message, disableOnFailure)
@@ -245,26 +241,24 @@ internal sealed partial class RoslynConnection
 
         var unregisteredDocuments = Unregistered(
             activation.DocumentMessageHandlers,
-            _documentMessages
+            _documentHandlers
         );
-        foreach (
-            var message in _documentMessages.Except(unregisteredDocuments, StringComparer.Ordinal)
-        )
+        foreach (var handler in _documentHandlers.Except(unregisteredDocuments))
         {
-            _activeDocumentMessages.TryAdd(message, 0);
+            _activeDocumentMessages.TryAdd(handler.Message, 0);
         }
 
         var unregisteredWorkspace = Unregistered(
             activation.WorkspaceMessageHandlers,
-            _workspaceMessages
+            _workspaceHandlers
         );
         _workspaceHandlersActive = unregisteredWorkspace.Count == 0;
-        List<string> unregistered = [.. unregisteredDocuments, .. unregisteredWorkspace];
+        List<ExtensionHandler> unregistered = [.. unregisteredDocuments, .. unregisteredWorkspace];
         if (unregistered.Count > 0)
         {
             LogHandlersUnregistered(
                 logger,
-                string.Join(", ", unregistered.Select(Consequence)),
+                string.Join(", ", unregistered.Select(handler => handler.Consequence)),
                 activation.ExtensionException?.Message ?? "Roslyn reported no error"
             );
         }
@@ -286,30 +280,17 @@ internal sealed partial class RoslynConnection
     private static ToolError UnusedFailure(string reason) =>
         ToolError.InvalidLspData($"The Roslyn extension failed to list unused symbols: {reason}");
 
-    private static List<string> Unregistered(string[]? handlers, string[] messages) =>
+    private static List<ExtensionHandler> Unregistered(
+        string[]? registered,
+        ExtensionHandler[] handlers
+    ) =>
         [
-            .. messages.Where(message =>
-                handlers?.Contains(message, StringComparer.Ordinal) is not true
+            .. handlers.Where(handler =>
+                registered?.Contains(handler.Message, StringComparer.Ordinal) is not true
             ),
         ];
 
-    private static string Consequence(string messageName) =>
-        messageName switch
-        {
-            REFERENCES_MESSAGE => "references (uses the LSP request)",
-            CALLERS_MESSAGE => "callers (uses the LSP request)",
-            CALLEES_MESSAGE => "callees (uses the LSP request)",
-            EXPRESSION_MESSAGE => "expression (unavailable)",
-            UNUSED_MESSAGE => "unused (unavailable)",
-            _ => throw new ArgumentOutOfRangeException(
-                nameof(messageName),
-                messageName,
-                message: null
-            ),
-        };
-
-    private static Result<ExtensionDispatch> ReadDispatch(JsonNode? result) =>
-        result is null ? ExtensionDispatch.None : result.Read<ExtensionDispatch>();
+    private sealed record ExtensionHandler(string Message, string Consequence);
 
     [LoggerMessage(
         Level = LogLevel.Warning,
@@ -329,7 +310,7 @@ internal sealed partial class RoslynConnection
 
     [LoggerMessage(
         Level = LogLevel.Warning,
-        Message = "The Roslyn extension handler {Handler} failed and stays disabled until the next session: {Reason}"
+        Message = "The Roslyn extension handler {Handler} failed and stays disabled until Roslyn restarts: {Reason}"
     )]
     private static partial void LogExtensionFailed(ILogger logger, string handler, string reason);
 }

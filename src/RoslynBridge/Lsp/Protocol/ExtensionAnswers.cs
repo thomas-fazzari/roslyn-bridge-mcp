@@ -4,7 +4,7 @@
 namespace RoslynBridge.Lsp.Protocol;
 
 /// <summary>
-/// The answer of a Roslyn extension handler for a document position.
+/// The answer of a Roslyn extension handler that has an LSP fallback.
 /// </summary>
 internal interface IExtensionAnswer<TSelf>
     where TSelf : IExtensionAnswer<TSelf>
@@ -30,13 +30,21 @@ internal sealed record ExtensionDispatch(
     bool ExtensionWasUnloaded = false
 )
 {
-    public static ExtensionDispatch None { get; } = new();
+    private string? Answer => string.IsNullOrWhiteSpace(Response) ? null : Response;
 
-    public string? Answer => string.IsNullOrWhiteSpace(Response) ? null : Response;
-
-    public string Error =>
+    private string Error =>
         ExtensionException?.Message
         ?? (ExtensionWasUnloaded ? "Roslyn unloaded the extension." : "Roslyn returned no result.");
+
+    /// <returns>The JSON answer of the handler, or an error that gives the reason it has none.</returns>
+    public static Result<string> ReadAnswer(JsonNode? result)
+    {
+        var read = result is null ? new ExtensionDispatch() : result.Read<ExtensionDispatch>();
+        if (read.IsError(out var invalid, out var dispatch))
+            return invalid;
+
+        return dispatch.Answer is { } answer ? answer : ToolError.InvalidLspData(dispatch.Error);
+    }
 }
 
 /// <summary>
@@ -92,11 +100,7 @@ internal sealed record ExtensionExpression(
     string? UnboundReason = null,
     LspSymbol[]? Candidates = null,
     string? Documentation = null
-) : IExtensionAnswer<ExtensionExpression>
-{
-    public static ExtensionExpression NotFound { get; } =
-        new(Found: false, string.Empty, string.Empty);
-}
+);
 
 /// <param name="Calls">
 /// LSP incoming calls for callers, which may also name the member they go through, and outgoing calls for callees.
