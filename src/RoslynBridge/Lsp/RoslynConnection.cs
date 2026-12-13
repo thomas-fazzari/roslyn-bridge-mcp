@@ -60,7 +60,7 @@ internal sealed partial class RoslynConnection(
         {
             _stderrTask = ReadStderrAsync(server.Error, _lifetime.Token);
             StartRpc();
-            StartWatching();
+            _workspaceFiles.StartWatching();
         }
         finally
         {
@@ -123,7 +123,7 @@ internal sealed partial class RoslynConnection(
 
     public async ValueTask DisposeAsync()
     {
-        _watcher?.Dispose();
+        _workspaceFiles.Dispose();
         try
         {
             await ShutdownAsync();
@@ -299,14 +299,13 @@ internal sealed partial class RoslynConnection(
 
         await completed;
 
-        if (ScanWorkspace(cancellationToken).IsError(out var scanError, out var files))
+        if (_workspaceFiles.Load(cancellationToken) is ToolError scanError)
             return scanError;
 
-        _workspaceFiles = files;
         if (await ActivateExtensionAsync(cancellationToken) is ToolError activationError)
             return activationError;
 
-        LogWorkspaceLoaded(logger, _workspaceFiles.Count);
+        LogWorkspaceLoaded(logger, _workspaceFiles.Files.Count);
         return Result.Success;
     }
 
@@ -445,12 +444,6 @@ internal sealed partial class RoslynConnection(
         Message = "Roslyn loaded the workspace, with {FileCount} watched files."
     )]
     private static partial void LogWorkspaceLoaded(ILogger logger, int fileCount);
-
-    [LoggerMessage(
-        Level = LogLevel.Warning,
-        Message = "The file watcher failed, so every call scans the workspace: {Reason}"
-    )]
-    private static partial void LogWatcherFailed(ILogger logger, string reason);
 
     [LoggerMessage(Level = LogLevel.Debug, Message = "Roslyn stderr stream closed.")]
     private static partial void LogStderrClosed(ILogger logger);

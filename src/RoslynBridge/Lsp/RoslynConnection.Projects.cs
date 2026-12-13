@@ -53,7 +53,7 @@ internal sealed partial class RoslynConnection
                     continue;
 
                 // A file that existed at load and is still outside a project stays there
-                if (membership is Membership.Unknown || _createdFiles.ContainsKey(file.First))
+                if (membership is Membership.Unknown || _workspaceFiles.IsCreated(file.First))
                     waiting.Add(file);
                 else
                     outside.Add(file.First);
@@ -66,7 +66,7 @@ internal sealed partial class RoslynConnection
                 // A created file that no project picks up is waited for only once
                 foreach (var (path, _) in pending)
                 {
-                    if (_createdFiles.TryRemove(path, out _))
+                    if (_workspaceFiles.ForgetCreated(path))
                         outside.Add(path);
                 }
 
