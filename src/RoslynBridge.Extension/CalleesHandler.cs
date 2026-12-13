@@ -4,7 +4,6 @@
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Microsoft.CodeAnalysis.Extensions;
-using Microsoft.CodeAnalysis.FindSymbols;
 
 namespace RoslynBridge.Extension;
 
@@ -27,22 +26,10 @@ internal sealed class CalleesHandler
         CancellationToken cancellationToken
     )
     {
-        if (context.Solution.GetDocument(context.TextDocument.Id) is not { } document)
+        var target = await CallableTarget.FindAsync(message, context, cancellationToken);
+        if (target is not (var symbol, var solution))
             return _notFound;
 
-        if (await document.GetPositionAsync(message, cancellationToken) is not { } position)
-            return _notFound;
-
-        var symbol = await SymbolFinder.FindSymbolAtPositionAsync(
-            document,
-            position,
-            cancellationToken
-        );
-        // callHierarchy keeps handling the other symbols, such as types
-        if (symbol?.Kind is not (SymbolKind.Method or SymbolKind.Property or SymbolKind.Event))
-            return _notFound;
-
-        var solution = document.Project.Solution;
         var walker = new CallWalker(CallScope.AllCalls);
         var walked = false;
         foreach (var reference in symbol.DeclaringSyntaxReferences)
