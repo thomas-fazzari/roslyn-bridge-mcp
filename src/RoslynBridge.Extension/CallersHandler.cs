@@ -27,22 +27,10 @@ internal sealed class CallersHandler
         CancellationToken cancellationToken
     )
     {
-        if (context.Solution.GetDocument(context.TextDocument.Id) is not { } document)
+        var target = await CallableTarget.FindAsync(message, context, cancellationToken);
+        if (target is not (var symbol, var solution))
             return _notFound;
 
-        if (await document.GetPositionAsync(message, cancellationToken) is not { } position)
-            return _notFound;
-
-        var symbol = await SymbolFinder.FindSymbolAtPositionAsync(
-            document,
-            position,
-            cancellationToken
-        );
-        // callHierarchy keeps handling the other symbols, such as fields and types
-        if (symbol?.Kind is not (SymbolKind.Method or SymbolKind.Property or SymbolKind.Event))
-            return _notFound;
-
-        var solution = document.Project.Solution;
         var callers = await SymbolFinder.FindCallersAsync(symbol, solution, cancellationToken);
         // Each target framework of a project has its own tree and calling symbol for the same file
         var seen = new HashSet<SourceSite>();
