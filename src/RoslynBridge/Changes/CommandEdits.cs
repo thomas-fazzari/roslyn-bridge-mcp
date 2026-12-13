@@ -20,7 +20,6 @@ internal sealed class CommandEdits(
     private readonly SemaphoreSlim _gate = new(1, 1);
     private readonly Lock _admission = new();
     private readonly List<EditReceipt> _receipts = [];
-    private readonly HashSet<string> _paths = [with(StringComparer.Ordinal)];
 
     // Roslyn's edit callbacks arrive outside the tool call, so their traces join the call that ran the command
     private readonly ActivityContext _call = Activity.Current?.Context ?? default;
@@ -32,8 +31,6 @@ internal sealed class CommandEdits(
     private bool _applied = true;
 
     public ToolError? Failure { get; private set; }
-
-    public bool HasChanges => _paths.Count != 0;
 
     public EditReceipt Result
     {
@@ -189,7 +186,6 @@ internal sealed class CommandEdits(
         lock (_admission)
         {
             _receipts.Add(receipt);
-            _paths.UnionWith(receipt.Operations.Select(operation => operation.Path));
         }
     }
 

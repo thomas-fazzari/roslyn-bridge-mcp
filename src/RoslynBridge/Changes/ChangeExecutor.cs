@@ -247,11 +247,7 @@ internal sealed partial class ChangeExecutor(
         var executeFailed = executed.IsError(out var executeError, out var commandResult);
         var result = callbacks.Result with { Command = new CommandRun(!executeFailed) };
         if ((callbacks.Failure ?? executeError) is { } commandError)
-        {
-            return callbacks.HasChanges
-                ? Failed(result, EditApplicationPhase.Command, commandError)
-                : commandError;
-        }
+            return AfterWrites(result, EditApplicationPhase.Command, commandError);
 
         return result with
         {
