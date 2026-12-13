@@ -27,22 +27,15 @@ public sealed partial class RoslynMcpTests
             new LspRequest { Action = LspAction.Diagnostics, File = CONSUMER_TEST_FILE }
         );
 
-    private static async Task WriteImplicitCallsAsync(RoslynTestWorkspace workspace)
+    private static async Task WriteAndAnalyzeAsync(
+        RoslynTestWorkspace workspace,
+        string file,
+        string source
+    )
     {
         await StartRoslynAsync(workspace);
-        await workspace.WriteFileAsync(IMPLICIT_CALLS_TEST_FILE, IMPLICIT_CALLS_SOURCE);
-        await workspace.CallAsync(
-            new LspRequest { Action = LspAction.Diagnostics, File = IMPLICIT_CALLS_TEST_FILE }
-        );
-    }
-
-    private static async Task WriteExpressionsAsync(RoslynTestWorkspace workspace)
-    {
-        await StartRoslynAsync(workspace);
-        await workspace.WriteFileAsync(EXPRESSIONS_TEST_FILE, EXPRESSIONS_SOURCE);
-        await workspace.CallAsync(
-            new LspRequest { Action = LspAction.Diagnostics, File = EXPRESSIONS_TEST_FILE }
-        );
+        await workspace.WriteFileAsync(file, source);
+        await workspace.CallAsync(new LspRequest { Action = LspAction.Diagnostics, File = file });
     }
 
     private static async Task<string> ExpressionAtAsync(
