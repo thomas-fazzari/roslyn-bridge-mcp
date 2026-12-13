@@ -21,13 +21,7 @@ internal sealed partial class RoslynConnection
 
     private readonly Dictionary<WorkspaceFilePath, OpenDocument> _documents = [];
     private readonly LinkedList<WorkspaceFilePath> _openedOrder = [];
-    private readonly ConcurrentDictionary<WorkspaceFilePath, byte> _pendingFiles = new();
-    private readonly ConcurrentDictionary<WorkspaceFilePath, byte> _createdFiles = new();
-    private Dictionary<WorkspaceFilePath, FileStamp> _workspaceFiles = [];
-
-    private FileSystemWatcher? _watcher;
-    private int _scanRequested;
-    private string? _watcherFailure;
+    private readonly WorkspaceFileTracker _workspaceFiles = new(paths, logger);
 
     public async Task<Dictionary<WorkspaceFilePath, int>> CopyDocumentVersionsAsync(
         CancellationToken cancellationToken
@@ -95,7 +89,7 @@ internal sealed partial class RoslynConnection
     {
         foreach (var file in files)
         {
-            QueueFile(file);
+            _workspaceFiles.Queue(file);
         }
 
         return SynchronizeAsync(cancellationToken);
@@ -113,7 +107,7 @@ internal sealed partial class RoslynConnection
         List<WorkspaceFilePath> unknown;
         using (await LockDocumentsAsync(cancellationToken))
         {
-            unknown = [.. files.Where(file => !_workspaceFiles.ContainsKey(file))];
+            unknown = [.. files.Where(file => !_workspaceFiles.Contains(file))];
         }
 
         return await SynchronizeFilesAsync(unknown, cancellationToken);
@@ -126,12 +120,12 @@ internal sealed partial class RoslynConnection
         CancellationToken cancellationToken
     )
     {
-        Interlocked.Exchange(ref _scanRequested, 1);
+        _workspaceFiles.RequestScan();
         if (await SynchronizeAsync(cancellationToken) is ToolError error)
             return error;
 
         using var held = await LockDocumentsAsync(cancellationToken);
-        return new Dictionary<WorkspaceFilePath, FileStamp>(_workspaceFiles);
+        return _workspaceFiles.CopyStamps();
     }
 
     public async Task<Result<WorkspaceFilePath[]>> WorkspaceFilesAsync(
@@ -142,7 +136,7 @@ internal sealed partial class RoslynConnection
             return error;
 
         using var held = await LockDocumentsAsync(cancellationToken);
-        return _workspaceFiles.Keys.ToArray();
+        return _workspaceFiles.Files.ToArray();
     }
 
     private async Task<Result<string>> OpenDocumentCoreAsync(
@@ -220,7 +214,7 @@ internal sealed partial class RoslynConnection
                 return error;
         }
 
-        return await SynchronizeWatchedFilesAsync(cancellationToken);
+        return await _workspaceFiles.SynchronizeAsync(SendFileChangesAsync, cancellationToken);
     }
 
     private static async Task<Result<string>> ReadDocumentAsync(
@@ -356,40 +350,6 @@ internal sealed partial class RoslynConnection
     }
 
     private static bool IsOversized(ToolError error) => ReferenceEquals(error, _oversizedDocument);
-
-    private Result<Dictionary<WorkspaceFilePath, FileStamp>> ScanWorkspace(
-        CancellationToken cancellationToken
-    ) =>
-        paths
-            .EnumerateWatchedFiles(cancellationToken)
-            .Map(found => found.ToDictionary(file => file.Path, file => file.Stamp));
-
-    private Task<Result> NotifyFileChangesAsync(
-        Dictionary<WorkspaceFilePath, FileStamp> current,
-        HashSet<WorkspaceFilePath> changedPaths,
-        CancellationToken cancellationToken
-    )
-    {
-        var changes = new List<FileEvent>();
-        foreach (var (path, stamp) in current)
-        {
-            if (!_workspaceFiles.TryGetValue(path, out var previous))
-            {
-                changes.Add(new FileEvent(path, FileEventType.Created));
-            }
-            else if (changedPaths.Contains(path) || stamp != previous)
-            {
-                changes.Add(new FileEvent(path, FileEventType.Changed));
-            }
-        }
-
-        foreach (var path in _workspaceFiles.Keys.Where(path => !current.ContainsKey(path)))
-        {
-            changes.Add(new FileEvent(path, FileEventType.Deleted));
-        }
-
-        return SendFileChangesAsync(changes, cancellationToken);
-    }
 
     private async ValueTask<LockRelease> LockDocumentsAsync(CancellationToken cancellationToken)
     {
