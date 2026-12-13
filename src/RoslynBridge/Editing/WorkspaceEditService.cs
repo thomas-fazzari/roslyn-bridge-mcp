@@ -83,7 +83,7 @@ internal sealed partial class WorkspaceEditService(WorkspacePaths paths)
         if (planned.IsError(out var planError, out var documents))
             return planError;
 
-        var temporaryFiles = new Dictionary<WorkspaceFilePath, string>();
+        var writes = new List<FileWrite>();
         var completedOperations = new List<FileOperation>();
         ApplyFailure? failure;
         (ToolError Error, string Path)? cleanupFailure;
@@ -92,14 +92,14 @@ internal sealed partial class WorkspaceEditService(WorkspacePaths paths)
             failure = await ApplyMutationsAsync(
                 documents,
                 snapshot,
-                temporaryFiles,
+                writes,
                 completedOperations,
                 cancellationToken
             );
         }
         finally
         {
-            cleanupFailure = CleanupTemporaryFiles(temporaryFiles);
+            cleanupFailure = CleanupTemporaryFiles(writes);
         }
 
         BridgeTelemetry.EditOperations.Record(completedOperations.Count);
@@ -138,134 +138,98 @@ internal sealed partial class WorkspaceEditService(WorkspacePaths paths)
     private async Task<ApplyFailure?> ApplyMutationsAsync(
         List<EditedDocument> documents,
         WorkspaceSnapshot snapshot,
-        Dictionary<WorkspaceFilePath, string> temporaryFiles,
+        List<FileWrite> writes,
         List<FileOperation> completedOperations,
         CancellationToken cancellationToken
     )
     {
-        PendingMutation? pendingMutation = null;
         try
         {
-            if (await StageAsync(documents, temporaryFiles, cancellationToken) is ToolError error)
+            if (await StageAsync(documents, writes, cancellationToken) is ToolError error)
                 return new ApplyFailure(error, Mutation: null);
 
             if (EnsureCurrent(documents, snapshot, cancellationToken) is ToolError staleError)
                 return new ApplyFailure(staleError, Mutation: null);
-
-            cancellationToken.ThrowIfCancellationRequested();
-            var written = ApplyDestinationWrites(
-                documents,
-                temporaryFiles,
-                completedOperations,
-                ref pendingMutation
-            );
-            if (written is ToolError writeError)
-                return new ApplyFailure(writeError, pendingMutation);
-
-            ApplyCaseOnlyRenames(documents, completedOperations, ref pendingMutation);
-            var deleted = ApplySourceDeletions(documents, completedOperations, ref pendingMutation);
-            return deleted is ToolError deleteError
-                ? new ApplyFailure(deleteError, pendingMutation)
-                : null;
         }
         catch (Exception exception) when (ToolError.IsIo(exception))
         {
-            return new ApplyFailure(ToolError.Io(exception.Message), pendingMutation);
+            return new ApplyFailure(ToolError.Io(exception.Message), Mutation: null);
         }
+
+        cancellationToken.ThrowIfCancellationRequested();
+        return Mutate(documents, writes, completedOperations);
     }
 
-    private Result ApplyDestinationWrites(
+    private ApplyFailure? Mutate(
         List<EditedDocument> documents,
-        Dictionary<WorkspaceFilePath, string> temporaryFiles,
-        List<FileOperation> completedOperations,
-        ref PendingMutation? pendingMutation
+        List<FileWrite> writes,
+        List<FileOperation> completedOperations
     )
     {
-        foreach (
-            var document in documents.Where(document =>
-                document is { Changed: true, Content: not null }
-            )
-        )
+        PendingMutation? current = null;
+        try
         {
-            var destination = document.Path;
-            var temporary = temporaryFiles[destination];
-            pendingMutation = new(destination.RelativePath, DestinationOperation(document));
-            if (paths.Recheck(destination) is ToolError error)
-                return error;
+            foreach (var write in writes)
+            {
+                current = new(write.Destination.RelativePath, write.Receipt.Kind);
+                if (paths.Recheck(write.Destination) is ToolError error)
+                    return new ApplyFailure(error, current);
 
-            File.Move(temporary, destination.FullPath, overwrite: true);
-            completedOperations.Add(
-                new(
-                    (document.CaseOnlyRename ? document.OriginalPath : destination).RelativePath,
-                    DestinationOperation(document)
+                File.Move(write.Temporary, write.Destination.FullPath, overwrite: true);
+                completedOperations.Add(write.Receipt);
+            }
+
+            foreach (
+                var document in documents.Where(document =>
+                    document is { CaseOnlyRename: true, Content: not null }
                 )
-            );
-        }
-
-        return Result.Success;
-    }
-
-    private static void ApplyCaseOnlyRenames(
-        List<EditedDocument> documents,
-        List<FileOperation> completedOperations,
-        ref PendingMutation? pendingMutation
-    )
-    {
-        foreach (
-            var document in documents.Where(document =>
-                document is { CaseOnlyRename: true, Content: not null }
             )
-        )
-        {
-            pendingMutation = new(document.Path.RelativePath, FileChange.Rename);
-            File.Move(document.OriginalPath.FullPath, document.Path.FullPath, overwrite: true);
-            completedOperations.Add(
-                new(
-                    document.Path.RelativePath,
-                    FileChange.Rename,
-                    document.OriginalPath.RelativePath
+            {
+                current = new(document.Path.RelativePath, FileChange.Rename);
+                File.Move(document.OriginalPath.FullPath, document.Path.FullPath, overwrite: true);
+                completedOperations.Add(
+                    new(
+                        document.Path.RelativePath,
+                        FileChange.Rename,
+                        document.OriginalPath.RelativePath
+                    )
+                );
+            }
+
+            foreach (
+                var document in documents.Where(document =>
+                    document is { Changed: true, Content: null }
                 )
-            );
-        }
-    }
-
-    private Result ApplySourceDeletions(
-        List<EditedDocument> documents,
-        List<FileOperation> completedOperations,
-        ref PendingMutation? pendingMutation
-    )
-    {
-        foreach (
-            var document in documents.Where(document =>
-                document is { Changed: true, Content: null }
             )
-        )
-        {
-            pendingMutation = new(document.Path.RelativePath, FileChange.Delete);
-            if (paths.Recheck(document.Path) is ToolError error)
-                return error;
+            {
+                current = new(document.Path.RelativePath, FileChange.Delete);
+                if (paths.Recheck(document.Path) is ToolError error)
+                    return new ApplyFailure(error, current);
 
-            File.Delete(document.Path.FullPath);
-            completedOperations.Add(new(document.Path.RelativePath, FileChange.Delete));
+                File.Delete(document.Path.FullPath);
+                completedOperations.Add(new(document.Path.RelativePath, FileChange.Delete));
+            }
+
+            return null;
         }
-
-        return Result.Success;
+        catch (Exception exception) when (ToolError.IsIo(exception))
+        {
+            return new ApplyFailure(ToolError.Io(exception.Message), current);
+        }
     }
 
-    private (ToolError Error, string Path)? CleanupTemporaryFiles(
-        Dictionary<WorkspaceFilePath, string> temporaryFiles
-    )
+    private (ToolError Error, string Path)? CleanupTemporaryFiles(List<FileWrite> writes)
     {
         (ToolError Error, string Path)? failure = null;
-        foreach (var temporary in temporaryFiles.Values)
+        foreach (var write in writes)
         {
             try
             {
-                File.Delete(temporary);
+                File.Delete(write.Temporary);
             }
             catch (Exception exception) when (ToolError.IsIo(exception))
             {
-                failure ??= (ToolError.Io(exception.Message), paths.RelativePath(temporary));
+                failure ??= (ToolError.Io(exception.Message), paths.RelativePath(write.Temporary));
             }
         }
 
@@ -274,25 +238,29 @@ internal sealed partial class WorkspaceEditService(WorkspacePaths paths)
 
     private async Task<Result> StageAsync(
         List<EditedDocument> documents,
-        Dictionary<WorkspaceFilePath, string> temporaryFiles,
+        List<FileWrite> writes,
         CancellationToken cancellationToken
     )
     {
-        foreach (
-            var document in documents.Where(document =>
-                document is { Changed: true, Content: not null }
-            )
-        )
+        foreach (var document in documents)
         {
+            if (document is not { Changed: true, Content: { } content })
+                continue;
+
             if (paths.Recheck(document.Path) is ToolError error)
                 return error;
 
             Directory.CreateDirectory(Path.GetDirectoryName(document.Path.FullPath)!);
-            var temporary = $"{document.Path.FullPath}.{Guid.NewGuid():N}.tmp";
-            temporaryFiles.Add(document.Path, temporary);
-            await File.WriteAllBytesAsync(temporary, document.Content!, cancellationToken);
+            var write = new FileWrite(
+                document.Path,
+                $"{document.Path.FullPath}.{Guid.NewGuid():N}.tmp",
+                WriteReceipt(document)
+            );
+            // Register before writing so the cleanup removes a partial temporary file
+            writes.Add(write);
+            await File.WriteAllBytesAsync(write.Temporary, content, cancellationToken);
             if (!OperatingSystem.IsWindows() && document.ModeSource is { } modeSource)
-                File.SetUnixFileMode(temporary, File.GetUnixFileMode(modeSource.FullPath));
+                File.SetUnixFileMode(write.Temporary, File.GetUnixFileMode(modeSource.FullPath));
         }
 
         return Result.Success;
@@ -318,9 +286,6 @@ internal sealed partial class WorkspaceEditService(WorkspacePaths paths)
             if (CheckSize(documents.Values) is ToolError sizeError)
                 return sizeError;
         }
-
-        if (CheckSize(documents.Values) is ToolError error)
-            return error;
 
         return ValidateParents(documents) is ToolError parentsError
             ? parentsError
@@ -564,8 +529,12 @@ internal sealed partial class WorkspaceEditService(WorkspacePaths paths)
         return CheckSize(documents.Values) is ToolError sizeError ? sizeError : document;
     }
 
-    private static FileChange DestinationOperation(EditedDocument document) =>
-        document.Original is null ? FileChange.Create : FileChange.Change;
+    // A case-only rename reports its write under the original path and its rename under both paths
+    private static FileOperation WriteReceipt(EditedDocument document) =>
+        new(
+            (document.CaseOnlyRename ? document.OriginalPath : document.Path).RelativePath,
+            document.Original is null ? FileChange.Create : FileChange.Change
+        );
 
     private static Result CheckSize(
         Dictionary<WorkspaceFilePath, EditedDocument>.ValueCollection documents
@@ -589,6 +558,12 @@ internal sealed partial class WorkspaceEditService(WorkspacePaths paths)
     private readonly record struct PendingMutation(string Path, FileChange Operation);
 
     private sealed record ApplyFailure(ToolError Error, PendingMutation? Mutation);
+
+    private sealed record FileWrite(
+        WorkspaceFilePath Destination,
+        string Temporary,
+        FileOperation Receipt
+    );
 }
 
 internal sealed record EditPreview(IReadOnlyList<FilePreview> Files, WorkspaceSnapshot Snapshot);
