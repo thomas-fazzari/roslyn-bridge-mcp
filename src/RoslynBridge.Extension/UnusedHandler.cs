@@ -18,8 +18,6 @@ namespace RoslynBridge.Extension;
 internal sealed class UnusedHandler
     : IExtensionWorkspaceMessageHandler<UnusedRequest, UnusedResponse>
 {
-    private const int MAXIMUM_CONCURRENT_SEARCHES = 4;
-
     public async Task<UnusedResponse> ExecuteAsync(
         UnusedRequest message,
         ExtensionWorkspaceMessageContext context,
@@ -44,7 +42,7 @@ internal sealed class UnusedHandler
             Enumerable.Range(0, candidates.Count),
             new ParallelOptions
             {
-                MaxDegreeOfParallelism = MAXIMUM_CONCURRENT_SEARCHES,
+                MaxDegreeOfParallelism = Environment.ProcessorCount,
                 CancellationToken = cancellationToken,
             },
             async (index, token) =>
@@ -94,6 +92,7 @@ internal sealed class UnusedHandler
                 continue;
             }
 
+            var isTest = project.IsTestProject;
             var entryPoint = compilation.GetEntryPoint(cancellationToken);
             foreach (var document in documents.Where(document => !document.HasGeneratedName))
             {
@@ -135,7 +134,7 @@ internal sealed class UnusedHandler
                     }
                     else
                     {
-                        found.Add(new Candidate(symbol, key, project.IsTestProject));
+                        found.Add(new Candidate(symbol, key, isTest));
                     }
                 }
             }
