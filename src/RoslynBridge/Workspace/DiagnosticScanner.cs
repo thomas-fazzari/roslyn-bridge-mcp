@@ -29,11 +29,16 @@ internal sealed class DiagnosticScanner(RoslynSession session)
         CancellationToken cancellationToken
     )
     {
-        if (await session.SynchronizeNewFilesAsync(files, cancellationToken) is ToolError error)
+        if (
+            await session.Connection.Documents.SynchronizeNewFilesAsync(files, cancellationToken)
+            is ToolError error
+        )
+        {
             return error;
+        }
 
         var scanned = new List<ScannedFile>(files.Count);
-        foreach (var batch in files.Chunk(RoslynConnection.MAXIMUM_OPEN_DOCUMENTS))
+        foreach (var batch in files.Chunk(RoslynDocuments.MAXIMUM_OPEN_DOCUMENTS))
         {
             var batchScan = await ScanBatchAsync(batch, cancellationToken);
             if (batchScan.IsError(out var scanError, out var batchFiles))
@@ -51,16 +56,16 @@ internal sealed class DiagnosticScanner(RoslynSession session)
     )
     {
         // Each open discards diagnostics of earlier solution versions, so the batch opens before any pull
-        var opened = await session.OpenDocumentsAsync(batch, cancellationToken);
+        var opened = await session.Connection.Documents.OpenAllAsync(batch, cancellationToken);
         if (opened.IsError(out var openError, out var uris))
             return openError;
 
-        var projects = await session.WaitForProjectsAsync(batch, cancellationToken);
+        var projects = await session.Connection.WaitForProjectsAsync(batch, cancellationToken);
         if (projects.IsError(out var waitError, out var miscellaneous))
             return waitError;
 
         var reports = await Task.WhenAll(
-            uris.Select(uri => session.DiagnosticReportAsync(uri, cancellationToken))
+            uris.Select(uri => session.Connection.DiagnosticReportAsync(uri, cancellationToken))
         );
         return reports
             .All()

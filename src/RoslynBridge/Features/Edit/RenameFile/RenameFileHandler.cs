@@ -20,7 +20,7 @@ internal sealed class RenameFileHandler(
         CancellationToken cancellationToken
     )
     {
-        if (!session.SupportsFileRename)
+        if (!session.Connection.SupportsFileRename)
             return ToolError.InvalidRequest("Roslyn does not advertise file rename support.");
 
         if (paths.Resolve(request.File).IsError(out var oldError, out var oldFile))
@@ -36,7 +36,11 @@ internal sealed class RenameFileHandler(
         if (captured.IsError(out var captureError, out var snapshot))
             return captureError;
 
-        var renamed = await session.WillRenameFilesAsync(oldUri, newUri, cancellationToken);
+        var renamed = await session.Connection.WillRenameFilesAsync(
+            oldUri,
+            newUri,
+            cancellationToken
+        );
         if (renamed.IsError(out var editError, out var willRename))
             return editError;
 

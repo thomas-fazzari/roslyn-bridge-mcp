@@ -65,7 +65,7 @@ internal sealed class SymbolLocator(
         if (file.WorkspaceFile is not { } path)
             return ToolError.InvalidRequest($"Only a workspace file has a position: {file.Text}");
 
-        var opened = await session.OpenDocumentAsync(path, cancellationToken);
+        var opened = await session.Connection.Documents.OpenAsync(path, cancellationToken);
         if (opened.IsError(out var openError, out var uri))
             return openError;
 
@@ -140,7 +140,7 @@ internal sealed class SymbolLocator(
         if (positioned.IsError(out var error, out var parameters))
             return error;
 
-        var response = await session.DefinitionAsync(parameters, cancellationToken);
+        var response = await session.Connection.DefinitionAsync(parameters, cancellationToken);
         if (response.IsError(out var requestError, out var definition))
             return requestError;
 
@@ -156,7 +156,10 @@ internal sealed class SymbolLocator(
     private async Task<Result<bool>> HasSymbolAsync(
         DocumentPosition position,
         CancellationToken cancellationToken
-    ) => (await session.HoverAsync(position, cancellationToken)).Map(hover => hover.Length > 0);
+    ) =>
+        (await session.Connection.HoverAsync(position, cancellationToken)).Map(hover =>
+            hover.Length > 0
+        );
 
     private async Task<Result<string>> NearestSymbolHintAsync(
         string uri,

@@ -22,7 +22,7 @@ public sealed class SessionLifecycleTests : TempWorkspaceTests
             return Task.FromResult<JsonNode?>(null);
         };
 
-        var failure = await session.RequestAsync(
+        var failure = await session.Connection.RequestAsync(
             LspMethods.WORKSPACE_SYMBOL,
             new JsonObject { ["query"] = "Greeter" },
             TestCt
@@ -54,7 +54,9 @@ public sealed class SessionLifecycleTests : TempWorkspaceTests
             Assert.Skip("Creating a symbolic link needs privileges on this platform.");
         }
 
-        var files = (await session.SynchronizeWorkspaceAsync(TestCt)).Succeeded();
+        var files = (
+            await session.Connection.Documents.SynchronizeWorkspaceAsync(TestCt)
+        ).Succeeded();
 
         files.Keys.Select(file => file.FullPath).Should().NotContain(link).And.Contain(target);
     }

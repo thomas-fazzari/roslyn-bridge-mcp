@@ -166,7 +166,7 @@ internal sealed partial class ToolPipeline(
             return startError;
 
         return preparation is ServerPreparation.StartAndSynchronize
-            ? await session.SynchronizeAsync(cancellationToken)
+            ? await session.Connection.Documents.SynchronizeAsync(cancellationToken)
             : Result.Success;
     }
 

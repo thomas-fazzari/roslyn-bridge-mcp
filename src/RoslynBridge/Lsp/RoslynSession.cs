@@ -3,7 +3,6 @@
 
 using System.ComponentModel;
 using Microsoft.Extensions.Logging;
-using RoslynBridge.Lsp.Protocol;
 using RoslynBridge.Settings;
 using RoslynBridge.Telemetry;
 using static RoslynBridge.Lsp.SessionState;
@@ -11,8 +10,7 @@ using static RoslynBridge.Lsp.SessionState;
 namespace RoslynBridge.Lsp;
 
 /// <summary>
-/// Gives the tools the current Roslyn connection for the lifetime of the MCP host. Document and workspace
-/// file calls may run concurrently. Callers must serialize start, stop and reload.
+/// Starts, restarts and stops Roslyn for the lifetime of the MCP host. Callers must serialize start, stop and reload.
 /// </summary>
 [DebuggerDisplay("running = {IsRunning}, loading = {IsLoading}")]
 internal sealed partial class RoslynSession(
@@ -25,6 +23,9 @@ internal sealed partial class RoslynSession(
 {
     private SessionState _state = new Stopped();
 
+    /// <summary>
+    /// What Roslyn advertised, or null without a connection.
+    /// </summary>
     public JsonObject? Capabilities => CurrentConnection?.Capabilities;
 
     /// <summary>
@@ -56,9 +57,12 @@ internal sealed partial class RoslynSession(
     /// <summary>
     /// Why the file watcher stopped, otherwise null. The bridge then scans the workspace before each call.
     /// </summary>
-    public string? WatcherFailure => CurrentConnection?.WatcherFailure;
+    public string? WatcherFailure => CurrentConnection?.Documents.WatcherFailure;
 
-    private RoslynConnection Connection =>
+    /// <summary>
+    /// The connection of the current Roslyn process. Read it again after a reload.
+    /// </summary>
+    public RoslynConnection Connection =>
         CurrentConnection
         ?? throw new InvalidOperationException("The Roslyn session is not started.");
 
@@ -154,96 +158,6 @@ internal sealed partial class RoslynSession(
         return await EnsureStartedAsync(cancellationToken);
     }
 
-    public Task<Result<JsonNode?>> RequestAsync(
-        string method,
-        JsonNode? parameters,
-        CancellationToken cancellationToken
-    ) => Connection.RequestAsync(method, parameters, cancellationToken);
-
-    public Task<Dictionary<WorkspaceFilePath, int>> CopyDocumentVersionsAsync(
-        CancellationToken cancellationToken
-    ) => Connection.CopyDocumentVersionsAsync(cancellationToken);
-
-    public Task<Result<string>> OpenDocumentAsync(
-        WorkspaceFilePath file,
-        CancellationToken cancellationToken
-    ) => Connection.OpenDocumentAsync(file, cancellationToken);
-
-    public Task<Result<List<string>>> OpenDocumentsAsync(
-        IReadOnlyCollection<WorkspaceFilePath> files,
-        CancellationToken cancellationToken
-    ) => Connection.OpenDocumentsAsync(files, cancellationToken);
-
-    public Task<Result> SynchronizeAsync(CancellationToken cancellationToken) =>
-        Connection.SynchronizeAsync(cancellationToken);
-
-    public Task<Result> SynchronizeFilesAsync(
-        IEnumerable<WorkspaceFilePath> files,
-        CancellationToken cancellationToken
-    ) => Connection.SynchronizeFilesAsync(files, cancellationToken);
-
-    public Task<Result> SynchronizeNewFilesAsync(
-        IEnumerable<WorkspaceFilePath> files,
-        CancellationToken cancellationToken
-    ) => Connection.SynchronizeNewFilesAsync(files, cancellationToken);
-
-    public Task<Result<Dictionary<WorkspaceFilePath, FileStamp>>> SynchronizeWorkspaceAsync(
-        CancellationToken cancellationToken
-    ) => Connection.SynchronizeWorkspaceAsync(cancellationToken);
-
-    public Task<Result<WorkspaceFilePath[]>> WorkspaceFilesAsync(
-        CancellationToken cancellationToken
-    ) => Connection.WorkspaceFilesAsync(cancellationToken);
-
-    public Task<Result<LspDiagnosticReport>> DiagnosticReportAsync(
-        string uri,
-        CancellationToken cancellationToken
-    ) => Connection.DiagnosticReportAsync(uri, cancellationToken);
-
-    public Task<Result<ProjectContext[]>> ProjectContextsAsync(
-        string uri,
-        CancellationToken cancellationToken
-    ) => Connection.ProjectContextsAsync(uri, cancellationToken);
-
-    public Task<Result<HashSet<WorkspaceFilePath>>> WaitForProjectsAsync(
-        IReadOnlyCollection<WorkspaceFilePath> files,
-        CancellationToken cancellationToken
-    ) => Connection.WaitForProjectsAsync(files, cancellationToken);
-
-    public Task<Result<ExtensionReferences>> FindReferencesAsync(
-        DocumentPosition position,
-        CancellationToken cancellationToken
-    ) => Connection.FindReferencesAsync(position, cancellationToken);
-
-    public Task<Result<ExtensionCalls>> FindCallersAsync(
-        DocumentPosition position,
-        CancellationToken cancellationToken
-    ) => Connection.FindCallersAsync(position, cancellationToken);
-
-    public Task<Result<ExtensionCalls>> FindCalleesAsync(
-        DocumentPosition position,
-        CancellationToken cancellationToken
-    ) => Connection.FindCalleesAsync(position, cancellationToken);
-
-    public Task<Result<ExtensionExpression>> DescribeExpressionAsync(
-        DocumentPosition position,
-        CancellationToken cancellationToken
-    ) => Connection.DescribeExpressionAsync(position, cancellationToken);
-
-    /// <summary>
-    /// Routes the workspace/applyEdit requests of the command to <paramref name="onEdit"/>.
-    /// </summary>
-    public Task<Result<JsonNode?>> ExecuteCommandAsync(
-        LspCommand command,
-        WorkspaceEditHandler onEdit,
-        CancellationToken cancellationToken
-    ) => Connection.ExecuteCommandAsync(command, onEdit, cancellationToken);
-
-    public Task<Result<UnusedReport>> FindUnusedAsync(
-        IReadOnlyCollection<WorkspaceFilePath> files,
-        CancellationToken cancellationToken
-    ) => Connection.FindUnusedAsync(files, cancellationToken);
-
     public async ValueTask DisposeAsync()
     {
         if (_state is Disposed)
@@ -277,14 +191,7 @@ internal sealed partial class RoslynSession(
             return ToolError.Io(exception.Message);
         }
 
-        var connection = new RoslynConnection(
-            server,
-            options,
-            paths,
-            new ClientCallbacks(paths, logger),
-            time,
-            logger
-        );
+        var connection = new RoslynConnection(server, options, paths, time, logger);
         Advance(cancellation, load => new Initializing(load, connection));
         Result started;
         try

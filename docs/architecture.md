@@ -40,7 +40,7 @@ flowchart LR
 
 - A shared folder never depends on a feature, and the shared folders form no cycle.
 - A tool never uses another tool. `bulk_navigate` calls the handler of `navigate`.
-- Only the raw `request` action of `lsp` handles JSON. The other code uses the typed methods of `RoslynSession`.
+- Only the raw `request` action of `lsp` handles JSON. The other code uses the typed methods of `RoslynConnection`.
 - An expected failure is a `Result` with a `ToolError`. Any other exception is a bug, except a cancellation.
 
 ## Calls and edits

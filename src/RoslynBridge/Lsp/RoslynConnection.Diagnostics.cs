@@ -31,7 +31,7 @@ internal sealed partial class RoslynConnection
             parameters["previousResultId"] = resultId;
         }
 
-        var response = await RequestAsync(
+        var response = await _rpc.RequestAsync(
             LspMethods.TEXT_DOCUMENT_DIAGNOSTIC,
             parameters,
             cancellationToken

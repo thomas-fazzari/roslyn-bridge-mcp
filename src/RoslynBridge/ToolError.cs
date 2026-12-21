@@ -34,6 +34,12 @@ internal record ToolError(
         Code is ErrorCodes.LSP or ErrorCodes.IO or ErrorCodes.TIMEOUT;
 
     /// <summary>
+    /// Whether Roslyn cancelled the request itself, as it does when the workspace changes. That says nothing about the request.
+    /// </summary>
+    public bool IsRoslynCancellation =>
+        RpcCode is LspErrorCodes.REQUEST_CANCELLED or LspErrorCodes.SERVER_CANCELLED;
+
+    /// <summary>
     /// Whether a file system call failed for a reason outside the bridge, such as a locked or unreadable file.
     /// </summary>
     public static bool IsIo(Exception exception) =>
@@ -161,6 +167,15 @@ internal static class ResultExtensions
             }
         }
     }
+}
+
+/// <summary>
+/// JSON-RPC error codes that LSP defines.
+/// </summary>
+internal static class LspErrorCodes
+{
+    internal const int REQUEST_CANCELLED = -32800;
+    internal const int SERVER_CANCELLED = -32802;
 }
 
 internal static class ErrorCodes

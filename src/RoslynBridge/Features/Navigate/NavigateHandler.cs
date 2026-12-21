@@ -67,20 +67,20 @@ internal sealed partial class NavigateHandler(
                 cancellationToken
             ),
             LspAction.Hover => (
-                await session.HoverAsync(position, cancellationToken)
+                await session.Connection.HoverAsync(position, cancellationToken)
             ).Map<ToolResult>(text => new HoverText(text)),
             LspAction.Expression => await ExpressionAsync(position, cancellationToken),
             LspAction.Definition => DeclarationLocations(
                 request,
-                await session.DefinitionAsync(position, cancellationToken)
+                await session.Connection.DefinitionAsync(position, cancellationToken)
             ),
             LspAction.TypeDefinition => DeclarationLocations(
                 request,
-                await session.TypeDefinitionAsync(position, cancellationToken)
+                await session.Connection.TypeDefinitionAsync(position, cancellationToken)
             ),
             LspAction.Implementation => DeclarationLocations(
                 request,
-                await session.ImplementationAsync(position, cancellationToken)
+                await session.Connection.ImplementationAsync(position, cancellationToken)
             ),
             _ => throw new InvalidOperationException(
                 $"Unsupported navigation action: {request.Action}."
@@ -133,8 +133,14 @@ internal sealed partial class NavigateHandler(
     {
         var callsLookup = request.Action switch
         {
-            LspAction.Callers => await session.FindCallersAsync(position, cancellationToken),
-            LspAction.Callees => await session.FindCalleesAsync(position, cancellationToken),
+            LspAction.Callers => await session.Connection.Extension.FindCallersAsync(
+                position,
+                cancellationToken
+            ),
+            LspAction.Callees => await session.Connection.Extension.FindCalleesAsync(
+                position,
+                cancellationToken
+            ),
             _ => ExtensionCalls.NotFound,
         };
         if (callsLookup.IsError(out var callsError, out var calls))
@@ -183,7 +189,10 @@ internal sealed partial class NavigateHandler(
         CancellationToken cancellationToken
     )
     {
-        var preparation = await session.PrepareTypeHierarchyAsync(position, cancellationToken);
+        var preparation = await session.Connection.PrepareTypeHierarchyAsync(
+            position,
+            cancellationToken
+        );
         if (preparation.IsError(out var error, out var items))
             return error;
 
@@ -192,8 +201,8 @@ internal sealed partial class NavigateHandler(
         {
             var types =
                 action is LspAction.Supertypes
-                    ? await session.SupertypesAsync(item, cancellationToken)
-                    : await session.SubtypesAsync(item, cancellationToken);
+                    ? await session.Connection.SupertypesAsync(item, cancellationToken)
+                    : await session.Connection.SubtypesAsync(item, cancellationToken);
             if (types.IsError(out var typesError, out var expanded))
                 return typesError;
 
@@ -209,7 +218,10 @@ internal sealed partial class NavigateHandler(
         CancellationToken cancellationToken
     )
     {
-        var preparation = await session.PrepareCallHierarchyAsync(position, cancellationToken);
+        var preparation = await session.Connection.PrepareCallHierarchyAsync(
+            position,
+            cancellationToken
+        );
         if (preparation.IsError(out var error, out var items))
             return error;
 
@@ -219,8 +231,8 @@ internal sealed partial class NavigateHandler(
         {
             var expansion =
                 action is LspAction.Callers
-                    ? await session.IncomingCallsAsync(item, cancellationToken)
-                    : await session.OutgoingCallsAsync(item, cancellationToken);
+                    ? await session.Connection.IncomingCallsAsync(item, cancellationToken)
+                    : await session.Connection.OutgoingCallsAsync(item, cancellationToken);
             if (expansion.IsError(out var expandError, out var expanded))
                 return expandError;
 

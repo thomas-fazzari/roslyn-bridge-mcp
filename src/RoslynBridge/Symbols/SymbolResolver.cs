@@ -263,11 +263,14 @@ internal sealed partial class SymbolResolver(RoslynSession session, WorkspacePat
             .Where(group => group.DistinctBy(declaration => declaration.File).Skip(1).Any());
         foreach (var file in sharedNames.SelectMany(group => group).Select(d => d.File).Distinct())
         {
-            var opened = await session.OpenDocumentAsync(file, cancellationToken);
+            var opened = await session.Connection.Documents.OpenAsync(file, cancellationToken);
             if (opened.IsError(out var openError, out var uri))
                 return openError;
 
-            var contextLookup = await session.ProjectContextsAsync(uri, cancellationToken);
+            var contextLookup = await session.Connection.ProjectContextsAsync(
+                uri,
+                cancellationToken
+            );
             if (contextLookup.IsError(out var contextsError, out var contexts))
                 return contextsError;
 
@@ -312,10 +315,10 @@ internal sealed partial class SymbolResolver(RoslynSession session, WorkspacePat
     {
         var documents = new List<(WorkspaceFilePath File, LspSymbol[] Symbols)>();
         // Batches stay within the open documents the session keeps
-        foreach (var batch in files.Chunk(RoslynConnection.MAXIMUM_OPEN_DOCUMENTS))
+        foreach (var batch in files.Chunk(RoslynDocuments.MAXIMUM_OPEN_DOCUMENTS))
         {
             if (
-                (await session.OpenDocumentsAsync(batch, cancellationToken)).IsError(
+                (await session.Connection.Documents.OpenAllAsync(batch, cancellationToken)).IsError(
                     out var openError,
                     out var uris
                 )
@@ -325,7 +328,7 @@ internal sealed partial class SymbolResolver(RoslynSession session, WorkspacePat
             }
 
             var responses = await Task.WhenAll(
-                uris.Select(uri => session.DocumentSymbolsAsync(uri, cancellationToken))
+                uris.Select(uri => session.Connection.DocumentSymbolsAsync(uri, cancellationToken))
             );
             if (responses.All().IsError(out var error, out var symbols))
                 return error;
@@ -478,7 +481,7 @@ internal sealed partial class SymbolResolver(RoslynSession session, WorkspacePat
         CancellationToken cancellationToken
     )
     {
-        var response = await session.WorkspaceSymbolsAsync(query, cancellationToken);
+        var response = await session.Connection.WorkspaceSymbolsAsync(query, cancellationToken);
         if (response.IsError(out var error, out var results))
             return error;
 

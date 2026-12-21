@@ -6,15 +6,16 @@ using RoslynBridge.Lsp.Protocol;
 
 namespace RoslynBridge.Lsp;
 
-internal sealed partial class RoslynConnection
+/// <summary>
+/// The requests that the bridge's extension answers inside the Roslyn process.
+/// </summary>
+internal sealed partial class RoslynExtension(RoslynRpc rpc, ILogger logger)
 {
     internal const string REFERENCES_MESSAGE = "RoslynBridge.Extension.ReferencesHandler";
     internal const string CALLERS_MESSAGE = "RoslynBridge.Extension.CallersHandler";
     internal const string CALLEES_MESSAGE = "RoslynBridge.Extension.CalleesHandler";
     internal const string EXPRESSION_MESSAGE = "RoslynBridge.Extension.ExpressionHandler";
     internal const string UNUSED_MESSAGE = "RoslynBridge.Extension.UnusedHandler";
-    internal const int REQUEST_CANCELLED_CODE = -32800;
-    internal const int SERVER_CANCELLED_CODE = -32802;
 
     private static readonly string _extensionPath = Path.Combine(
         AppContext.BaseDirectory,
@@ -83,7 +84,7 @@ internal sealed partial class RoslynConnection
             disableOnFailure: false,
             cancellationToken
         );
-        return described is ToolError error && IsCancelled(error)
+        return described is ToolError error && error.IsRoslynCancellation
             ? ToolError.InvalidLspData(
                 "Roslyn cancelled the description of the expression. Retry the call."
             )
@@ -107,7 +108,7 @@ internal sealed partial class RoslynConnection
         }
 
         // A failure of this long search says nothing about the other handlers, so they stay active
-        var searched = await RequestAsync(
+        var searched = await rpc.RequestAsync(
             LspMethods.WORKSPACE_DISPATCH_EXTENSION_MESSAGE,
             new JsonObject
             {
@@ -125,7 +126,7 @@ internal sealed partial class RoslynConnection
         {
             return error switch
             {
-                _ when IsCancelled(error) => ToolError.InvalidLspData(
+                _ when error.IsRoslynCancellation => ToolError.InvalidLspData(
                     "Roslyn cancelled the search for unused symbols. Retry the call."
                 ),
                 { Code: ErrorCodes.LSP } => UnusedFailure(error.Message),
@@ -144,10 +145,6 @@ internal sealed partial class RoslynConnection
             ? ToolError.InvalidLspData("Roslyn returned an unused symbol index out of range.")
             : report;
     }
-
-    // Roslyn cancels a request when the workspace changes, which says nothing about the extension
-    private static bool IsCancelled(ToolError error) =>
-        error.RpcCode is REQUEST_CANCELLED_CODE or SERVER_CANCELLED_CODE;
 
     // A failed or cancelled dispatch answers not found, which sends the caller to the LSP request
     private async Task<Result<T>> DispatchWithFallbackAsync<T>(
@@ -183,20 +180,17 @@ internal sealed partial class RoslynConnection
             );
         }
 
-        var parameters = LspParameters.At(position);
-        var dispatched = await RequestAsync(
+        var parameters = LspParameters.Document(position.Uri);
+        parameters["messageName"] = messageName;
+        parameters["message"] = LspParameters.Position(position.Position).ToJsonString();
+        var dispatched = await rpc.RequestAsync(
             LspMethods.TEXT_DOCUMENT_DISPATCH_EXTENSION_MESSAGE,
-            new JsonObject
-            {
-                ["messageName"] = messageName,
-                ["message"] = parameters["position"]!.ToJsonString(),
-                ["textDocument"] = parameters["textDocument"]!.DeepClone(),
-            },
+            parameters,
             cancellationToken
         );
         if (dispatched.IsError(out var error, out var result))
         {
-            return error is { Code: ErrorCodes.LSP } && !IsCancelled(error)
+            return error is { Code: ErrorCodes.LSP } && !error.IsRoslynCancellation
                 ? DocumentMessageFailure(messageName, error.Message, disableOnFailure)
                 : error;
         }
@@ -209,7 +203,7 @@ internal sealed partial class RoslynConnection
             : answer;
     }
 
-    private async Task<Result> ActivateExtensionAsync(CancellationToken cancellationToken)
+    public async Task<Result> ActivateAsync(CancellationToken cancellationToken)
     {
         if (!File.Exists(_extensionPath))
         {
@@ -217,12 +211,12 @@ internal sealed partial class RoslynConnection
             return Result.Success;
         }
 
-        var activated = await RequestAsync(
+        var activated = await rpc.RequestAsync(
             LspMethods.SERVER_ACTIVATE_EXTENSION,
             new JsonObject { ["assemblyFilePath"] = _extensionPath },
             cancellationToken
         );
-        if (activated.IsError(out var error, out var result))
+        if (activated.IsError(out var error, out var answer))
         {
             // A server without the extension handlers reports an unknown method
             if (error is not { Code: ErrorCodes.LSP })
@@ -232,7 +226,7 @@ internal sealed partial class RoslynConnection
             return Result.Success;
         }
 
-        var read = result is null ? ExtensionActivation.None : result.Read<ExtensionActivation>();
+        var read = answer is null ? ExtensionActivation.None : answer.Read<ExtensionActivation>();
         if (read.IsError(out var invalid, out var activation))
         {
             LogExtensionUnavailable(logger, invalid.Message);
