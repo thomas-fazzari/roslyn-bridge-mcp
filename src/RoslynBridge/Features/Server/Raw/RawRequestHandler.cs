@@ -29,7 +29,7 @@ internal sealed class RawRequestHandler(
             return (await executor.ExecuteCommandAsync(command, cancellationToken)).AsToolResult();
         }
 
-        var answer = await session.RequestAsync(
+        var answer = await session.Connection.RequestAsync(
             request.Method,
             request.Parameters,
             cancellationToken
@@ -55,7 +55,7 @@ internal sealed class RawRequestHandler(
         if (paths.Resolve(documentUri).IsError(out var pathError, out var file))
             return pathError;
 
-        var opened = await session.OpenDocumentAsync(file, cancellationToken);
+        var opened = await session.Connection.Documents.OpenAsync(file, cancellationToken);
         return opened.IsError(out var error, out _) ? error : Result.Success;
     }
 }

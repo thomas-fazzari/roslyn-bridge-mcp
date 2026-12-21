@@ -2,7 +2,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 using ModelContextProtocol.Protocol;
-using RoslynBridge.Lsp;
 using RoslynBridge.Lsp.Protocol;
 using RoslynBridge.Settings;
 using RoslynBridge.Tests.Assertions;
@@ -69,7 +68,7 @@ public sealed class CallCancellationTests : TempWorkspaceTests
                     method is LspMethods.TEXT_DOCUMENT_REFERENCES
                         ? throw new LocalRpcException("The request was cancelled.")
                         {
-                            ErrorCode = RoslynConnection.REQUEST_CANCELLED_CODE,
+                            ErrorCode = LspErrorCodes.REQUEST_CANCELLED,
                         }
                         : Task.FromResult<JsonNode?>(null)
             )

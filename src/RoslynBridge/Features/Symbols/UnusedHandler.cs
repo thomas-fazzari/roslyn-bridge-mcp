@@ -35,10 +35,15 @@ internal sealed class UnusedHandler(
             );
         }
 
-        if (await session.SynchronizeNewFilesAsync(files, cancellationToken) is ToolError syncError)
+        if (
+            await session.Connection.Documents.SynchronizeNewFilesAsync(files, cancellationToken)
+            is ToolError syncError
+        )
+        {
             return syncError;
+        }
 
-        var unused = await session.FindUnusedAsync(files, cancellationToken);
+        var unused = await session.Connection.Extension.FindUnusedAsync(files, cancellationToken);
         if (unused.IsError(out var error, out var report))
             return error;
 

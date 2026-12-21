@@ -31,13 +31,13 @@ internal sealed partial class RoslynConnection
         CancellationToken cancellationToken
     )
     {
-        var opened = await OpenDocumentsAsync(files, cancellationToken);
+        var opened = await Documents.OpenAllAsync(files, cancellationToken);
         if (opened.IsError(out var openError, out var uris))
             return openError;
 
         var pending = files.Zip(uris).ToList();
         var outside = new HashSet<WorkspaceFilePath>();
-        var started = time.GetTimestamp();
+        var started = _time.GetTimestamp();
         while (true)
         {
             var states = await Task.WhenAll(
@@ -53,7 +53,7 @@ internal sealed partial class RoslynConnection
                     continue;
 
                 // A file that existed at load and is still outside a project stays there
-                if (membership is Membership.Unknown || _workspaceFiles.IsCreated(file.First))
+                if (membership is Membership.Unknown || Documents.IsCreated(file.First))
                     waiting.Add(file);
                 else
                     outside.Add(file.First);
@@ -61,19 +61,19 @@ internal sealed partial class RoslynConnection
 
             pending = waiting;
 
-            if (pending.Count == 0 || time.GetElapsedTime(started) >= ProjectAttachTimeout)
+            if (pending.Count == 0 || _time.GetElapsedTime(started) >= ProjectAttachTimeout)
             {
                 // A created file that no project picks up is waited for only once
                 foreach (var (path, _) in pending)
                 {
-                    if (_workspaceFiles.ForgetCreated(path))
+                    if (Documents.ForgetCreated(path))
                         outside.Add(path);
                 }
 
                 return outside;
             }
 
-            await Task.Delay(_projectAttachPollInterval, time, cancellationToken);
+            await Task.Delay(_projectAttachPollInterval, _time, cancellationToken);
         }
     }
 
@@ -84,7 +84,7 @@ internal sealed partial class RoslynConnection
     ) =>
         await RequestProjectContextsAsync(uri, cancellationToken) switch
         {
-            ToolError error when IsCancelled(error) => Membership.Unknown,
+            ToolError error when error.IsRoslynCancellation => Membership.Unknown,
             ToolError { RpcCode: not null } => Membership.InProject,
             ToolError error => error,
             ProjectContext[] contexts
@@ -98,7 +98,7 @@ internal sealed partial class RoslynConnection
         CancellationToken cancellationToken
     )
     {
-        var response = await RequestAsync(
+        var response = await _rpc.RequestAsync(
             LspMethods.TEXT_DOCUMENT_GET_PROJECT_CONTEXTS,
             new JsonObject { ["_vs_textDocument"] = new JsonObject { ["uri"] = uri } },
             cancellationToken

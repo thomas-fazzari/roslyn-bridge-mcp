@@ -17,7 +17,7 @@ internal sealed class SymbolsHandler(RoslynSession session, WorkspacePaths paths
         if (request.File is null)
         {
             var query = request.Query ?? string.Empty;
-            var response = await session.WorkspaceSymbolsAsync(query, cancellationToken);
+            var response = await session.Connection.WorkspaceSymbolsAsync(query, cancellationToken);
             // Roslyn returns fuzzy matches in file order, so exact and prefix matches come first
             return response
                 .Map(found =>
@@ -33,10 +33,10 @@ internal sealed class SymbolsHandler(RoslynSession session, WorkspacePaths paths
         if (paths.Resolve(request.File).IsError(out var pathError, out var file))
             return pathError;
 
-        var opened = await session.OpenDocumentAsync(file, cancellationToken);
+        var opened = await session.Connection.Documents.OpenAsync(file, cancellationToken);
         return opened.IsError(out var openError, out var uri)
             ? openError
-            : (await session.DocumentSymbolsAsync(uri, cancellationToken)).Map(symbols =>
+            : (await session.Connection.DocumentSymbolsAsync(uri, cancellationToken)).Map(symbols =>
                 SymbolList.From(symbols, paths, request.Page)
             );
     }

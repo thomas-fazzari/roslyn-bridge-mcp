@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 using RoslynBridge.Common;
+using RoslynBridge.Lsp;
 using RoslynBridge.Lsp.Protocol;
 using RoslynBridge.Results;
 using RoslynBridge.Symbols;
@@ -19,7 +20,10 @@ internal sealed partial class NavigateHandler
         CancellationToken cancellationToken
     )
     {
-        var lookup = await session.FindReferencesAsync(position, cancellationToken);
+        var lookup = await session.Connection.Extension.FindReferencesAsync(
+            position,
+            cancellationToken
+        );
         if (lookup.IsError(out var error, out var references))
             return error;
 
@@ -42,7 +46,7 @@ internal sealed partial class NavigateHandler
         }
 
         // definition already gives the declaration, which would read as one more usage
-        var response = await session.ReferencesAsync(
+        var response = await session.Connection.ReferencesAsync(
             position,
             includeDeclaration: false,
             cancellationToken
@@ -137,7 +141,7 @@ internal sealed partial class NavigateHandler
         if (positioned.IsError(out var error, out var target))
             return error;
 
-        var response = await session.DocumentHighlightsAsync(target, cancellationToken);
+        var response = await session.Connection.DocumentHighlightsAsync(target, cancellationToken);
         if (response.IsError(out var requestError, out var highlights))
             return requestError;
 

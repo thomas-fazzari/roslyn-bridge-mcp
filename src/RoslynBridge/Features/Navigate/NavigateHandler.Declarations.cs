@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Thomas Fazzari
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+using RoslynBridge.Lsp;
 using RoslynBridge.Lsp.Protocol;
 using RoslynBridge.Requests;
 using RoslynBridge.Symbols;
@@ -105,7 +106,10 @@ internal sealed partial class NavigateHandler
         if (positioned.IsError(out var error, out var position))
             return error;
 
-        var preparation = await session.PrepareTypeHierarchyAsync(position, cancellationToken);
+        var preparation = await session.Connection.PrepareTypeHierarchyAsync(
+            position,
+            cancellationToken
+        );
         if (preparation.IsError(out var prepareError, out var prepared))
             return prepareError;
 
@@ -146,7 +150,7 @@ internal sealed partial class NavigateHandler
         CancellationToken cancellationToken
     )
     {
-        var supertypes = await session.SupertypesAsync(item, cancellationToken);
+        var supertypes = await session.Connection.SupertypesAsync(item, cancellationToken);
         if (supertypes.IsError(out var error, out var found))
             return error;
 

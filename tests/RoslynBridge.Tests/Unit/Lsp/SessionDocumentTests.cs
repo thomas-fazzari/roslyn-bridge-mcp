@@ -25,7 +25,7 @@ public sealed class SessionDocumentTests : TempWorkspaceTests
         var opened = await Task.WhenAll(
             Enumerable
                 .Range(0, 8)
-                .Select(_ => session.OpenDocumentAsync(Resolved(Root, path), TestCt))
+                .Select(_ => session.Connection.Documents.OpenAsync(Resolved(Root, path), TestCt))
         );
 
         opened.Should().AllSatisfy(result => result.ErrorCode().Should().BeNull());
@@ -46,10 +46,13 @@ public sealed class SessionDocumentTests : TempWorkspaceTests
         await RegisterWatchedFilesAsync(servers[0]);
         var other = Resolved(Root, "greeter.cs");
 
-        (await session.SynchronizeNewFilesAsync([other], TestCt)).ErrorCode().Should().BeNull();
-        (await session.OpenDocumentAsync(other, TestCt)).Succeeded();
-        (await session.OpenDocumentAsync(Resolved(Root, path), TestCt)).Succeeded();
-        (await session.SynchronizeWorkspaceAsync(TestCt)).Succeeded();
+        (await session.Connection.Documents.SynchronizeNewFilesAsync([other], TestCt))
+            .ErrorCode()
+            .Should()
+            .BeNull();
+        (await session.Connection.Documents.OpenAsync(other, TestCt)).Succeeded();
+        (await session.Connection.Documents.OpenAsync(Resolved(Root, path), TestCt)).Succeeded();
+        (await session.Connection.Documents.SynchronizeWorkspaceAsync(TestCt)).Succeeded();
 
         // The macOS watcher can report the write made before it started, which opens and closes the file once
         var opened = await ReceivedAsync(session, servers[0], LspMethods.TEXT_DOCUMENT_DID_OPEN);
@@ -75,17 +78,17 @@ public sealed class SessionDocumentTests : TempWorkspaceTests
         var servers = new List<FakeRoslynServer>();
         await using var session = CreateSession(Root, FakeServer(servers.Add));
         (await session.EnsureStartedAsync(TestCt)).ErrorCode().Should().BeNull();
-        (await session.OpenDocumentAsync(Resolved(Root, path), TestCt)).Succeeded();
+        (await session.Connection.Documents.OpenAsync(Resolved(Root, path), TestCt)).Succeeded();
 
         File.SetLastWriteTimeUtc(path, written.AddSeconds(1));
-        (await session.SynchronizeAsync(TestCt)).ErrorCode().Should().BeNull();
+        (await session.Connection.Documents.SynchronizeAsync(TestCt)).ErrorCode().Should().BeNull();
         (await ReceivedAsync(session, servers[0], LspMethods.TEXT_DOCUMENT_DID_CHANGE))
             .Should()
             .BeEmpty();
 
         await File.WriteAllTextAsync(path, CHANGED_TEXT, TestCt);
         File.SetLastWriteTimeUtc(path, written.AddSeconds(2));
-        (await session.SynchronizeAsync(TestCt)).ErrorCode().Should().BeNull();
+        (await session.Connection.Documents.SynchronizeAsync(TestCt)).ErrorCode().Should().BeNull();
 
         var changes = await ReceivedAsync(session, servers[0], LspMethods.TEXT_DOCUMENT_DID_CHANGE);
         var change = changes.Should().ContainSingle().Subject;
@@ -99,11 +102,11 @@ public sealed class SessionDocumentTests : TempWorkspaceTests
         var servers = new List<FakeRoslynServer>();
         await using var session = CreateSession(Root, FakeServer(servers.Add));
         (await session.EnsureStartedAsync(TestCt)).ErrorCode().Should().BeNull();
-        (await session.OpenDocumentAsync(Resolved(Root, path), TestCt)).Succeeded();
+        (await session.Connection.Documents.OpenAsync(Resolved(Root, path), TestCt)).Succeeded();
         await RegisterWatchedFilesAsync(servers[0]);
 
         File.Delete(path);
-        (await session.SynchronizeWorkspaceAsync(TestCt)).Succeeded();
+        (await session.Connection.Documents.SynchronizeWorkspaceAsync(TestCt)).Succeeded();
 
         var uri = new Uri(path).AbsoluteUri;
         var closed = await ReceivedAsync(session, servers[0], LspMethods.TEXT_DOCUMENT_DID_CLOSE);
@@ -136,7 +139,7 @@ public sealed class SessionDocumentTests : TempWorkspaceTests
         (await session.EnsureStartedAsync(TestCt)).ErrorCode().Should().BeNull();
 
         var path = await WriteFileAsync(Root, "Added.cs", "class Added {}");
-        (await session.SynchronizeFilesAsync([Resolved(Root, path)], TestCt))
+        (await session.Connection.Documents.SynchronizeFilesAsync([Resolved(Root, path)], TestCt))
             .ErrorCode()
             .Should()
             .BeNull();
@@ -169,7 +172,7 @@ public sealed class SessionDocumentTests : TempWorkspaceTests
     )
     {
         // Roslyn answers a request after the notifications that precede it
-        await session.RequestAsync(
+        await session.Connection.RequestAsync(
             LspMethods.WORKSPACE_SYMBOL,
             new JsonObject { ["query"] = string.Empty },
             TestCt

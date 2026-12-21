@@ -28,6 +28,6 @@ internal static class LspParameters
 
     public static JsonObject Item(HierarchyItem item) => new() { ["item"] = item.Raw.DeepClone() };
 
-    private static JsonObject Position(LspPosition position) =>
+    public static JsonObject Position(LspPosition position) =>
         new() { ["line"] = position.Line, ["character"] = position.Character };
 }

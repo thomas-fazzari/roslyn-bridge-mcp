@@ -5,11 +5,9 @@ using RoslynBridge.Lsp.Protocol;
 
 namespace RoslynBridge.Lsp;
 
-internal sealed partial class RoslynConnection
+internal sealed partial class RoslynDocuments
 {
     private const int FILE_CHANGE_BATCH_SIZE = 128;
-
-    internal string? WatcherFailure => _workspaceFiles.WatcherFailure;
 
     private async Task<Result> SendFileChangesAsync(
         List<FileEvent> changes,
@@ -20,7 +18,7 @@ internal sealed partial class RoslynConnection
         {
             if (callbacks.WatchesFiles)
             {
-                var notified = await NotifyAsync(
+                var notified = await rpc.NotifyAsync(
                     LspMethods.WORKSPACE_DID_CHANGE_WATCHED_FILES,
                     new JsonObject
                     {
@@ -45,10 +43,7 @@ internal sealed partial class RoslynConnection
                 if (change.Type is FileEventType.Created)
                     _workspaceFiles.MarkCreated(change.Path);
 
-                if (
-                    await SynchronizeClosedDocumentAsync(change.Path, cancellationToken)
-                    is ToolError error
-                )
+                if (await SynchronizeClosedAsync(change.Path, cancellationToken) is ToolError error)
                 {
                     return error;
                 }

@@ -36,7 +36,7 @@ internal sealed partial class ToolPipeline
         if (await session.EnsureStartedAsync(cancellationToken) is ToolError startError)
             return startError;
 
-        var files = await session.WorkspaceFilesAsync(cancellationToken);
+        var files = await session.Connection.Documents.FilesAsync(cancellationToken);
         if (files.IsError(out var filesError, out var known))
             return filesError;
 

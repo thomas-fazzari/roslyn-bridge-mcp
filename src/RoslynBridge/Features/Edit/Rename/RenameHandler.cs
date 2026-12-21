@@ -29,7 +29,11 @@ internal sealed class RenameHandler(
             return error;
 
         var (versioned, position) = located;
-        var renamed = await session.RenameAsync(position, request.NewName, cancellationToken);
+        var renamed = await session.Connection.RenameAsync(
+            position,
+            request.NewName,
+            cancellationToken
+        );
         if (renamed.IsError(out var renameError, out var edit))
             return renameError;
 
@@ -49,7 +53,7 @@ internal sealed class RenameHandler(
         CancellationToken cancellationToken
     )
     {
-        var preparation = await session.PrepareRenameAsync(position, cancellationToken);
+        var preparation = await session.Connection.PrepareRenameAsync(position, cancellationToken);
         if (preparation.IsError(out var error, out var prepared))
             return error;
 

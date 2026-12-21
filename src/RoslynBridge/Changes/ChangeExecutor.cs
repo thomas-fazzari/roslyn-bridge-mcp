@@ -82,7 +82,7 @@ internal sealed partial class ChangeExecutor(
         }
 
         // CompleteAsync rejects a stale snapshot before any preview or write
-        var resolution = await session.ResolveCodeActionAsync(choice, cancellationToken);
+        var resolution = await session.Connection.ResolveCodeActionAsync(choice, cancellationToken);
         if (resolution.IsError(out var error, out var resolved))
             return error;
 
@@ -101,12 +101,12 @@ internal sealed partial class ChangeExecutor(
     public async Task<Result<WorkspaceSnapshot>> CaptureAsync(
         CancellationToken cancellationToken
     ) =>
-        await session.SynchronizeWorkspaceAsync(cancellationToken) switch
+        await session.Connection.Documents.SynchronizeWorkspaceAsync(cancellationToken) switch
         {
             ToolError error => error,
             Dictionary<WorkspaceFilePath, FileStamp> files => new WorkspaceSnapshot(
                 files,
-                await session.CopyDocumentVersionsAsync(cancellationToken)
+                await session.Connection.Documents.CopyVersionsAsync(cancellationToken)
             ),
         };
 
@@ -127,7 +127,7 @@ internal sealed partial class ChangeExecutor(
             return error;
 
         // Opening a document changes its version, so the versions are recorded again
-        var versions = await session.CopyDocumentVersionsAsync(cancellationToken);
+        var versions = await session.Connection.Documents.CopyVersionsAsync(cancellationToken);
         return (snapshot with { DocumentVersions = versions }, value);
     }
 
@@ -238,7 +238,7 @@ internal sealed partial class ChangeExecutor(
             cancellationToken
         );
         var executed = await session
-            .ExecuteCommandAsync(command, callbacks.ApplyAsync, cancellationToken)
+            .Connection.ExecuteCommandAsync(command, callbacks.ApplyAsync, cancellationToken)
             .OrCancelledAsync();
 
         // Late callbacks must finish before the receipt is read
@@ -304,8 +304,13 @@ internal sealed partial class ChangeExecutor(
             )
             .Select(paths.Known)
             .ToList();
-        if (await session.SynchronizeFilesAsync(written, cancellationToken) is ToolError error)
+        if (
+            await session.Connection.Documents.SynchronizeFilesAsync(written, cancellationToken)
+            is ToolError error
+        )
+        {
             return error;
+        }
 
         WorkspaceFilePath[] created =
         [
@@ -319,7 +324,7 @@ internal sealed partial class ChangeExecutor(
         if (created.Length == 0)
             return Result.Success;
 
-        var waited = await session.WaitForProjectsAsync(created, cancellationToken);
+        var waited = await session.Connection.WaitForProjectsAsync(created, cancellationToken);
         if (waited.IsError(out var waitError, out var outside))
             return waitError;
 

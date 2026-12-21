@@ -1,12 +1,25 @@
 // SPDX-FileCopyrightText: 2026 Thomas Fazzari
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+using Microsoft.Extensions.Logging;
 using RoslynBridge.Lsp.Protocol;
 using RoslynBridge.Telemetry;
 
 namespace RoslynBridge.Lsp;
 
-internal sealed partial class RoslynConnection
+/// <summary>
+/// The open documents and the workspace files, as Roslyn last received them.
+/// </summary>
+/// <remarks>
+/// Calls may run concurrently.
+/// </remarks>
+[DebuggerDisplay("open documents = {_documents.Count}")]
+internal sealed partial class RoslynDocuments(
+    RoslynRpc rpc,
+    WorkspacePaths paths,
+    ClientCallbacks callbacks,
+    ILogger logger
+) : IDisposable
 {
     internal const int MAXIMUM_OPEN_DOCUMENTS = 1000;
     private const int MAXIMUM_DOCUMENT_CHARACTERS = 1024 * 1024;
@@ -23,7 +36,31 @@ internal sealed partial class RoslynConnection
     private readonly LinkedList<WorkspaceFilePath> _openedOrder = [];
     private readonly WorkspaceFileTracker _workspaceFiles = new(paths, logger);
 
-    public async Task<Dictionary<WorkspaceFilePath, int>> CopyDocumentVersionsAsync(
+    /// <summary>
+    /// Why the file watcher stopped, otherwise null. Each synchronization then scans the workspace.
+    /// </summary>
+    public string? WatcherFailure => _workspaceFiles.WatcherFailure;
+
+    public void StartWatching() => _workspaceFiles.StartWatching();
+
+    public void StopWatching() => _workspaceFiles.Dispose();
+
+    /// <summary>
+    /// Records the files that Roslyn has after loading the workspace.
+    /// </summary>
+    /// <returns>The number of files.</returns>
+    public Result<int> LoadFiles(CancellationToken cancellationToken) =>
+        _workspaceFiles.Load(cancellationToken) is ToolError error
+            ? error
+            : _workspaceFiles.Files.Count;
+
+    /// <inheritdoc cref="WorkspaceFileTracker.IsCreated"/>
+    public bool IsCreated(WorkspaceFilePath file) => _workspaceFiles.IsCreated(file);
+
+    /// <inheritdoc cref="WorkspaceFileTracker.ForgetCreated"/>
+    public bool ForgetCreated(WorkspaceFilePath file) => _workspaceFiles.ForgetCreated(file);
+
+    public async Task<Dictionary<WorkspaceFilePath, int>> CopyVersionsAsync(
         CancellationToken cancellationToken
     )
     {
@@ -35,29 +72,30 @@ internal sealed partial class RoslynConnection
     }
 
     /// <returns>The document URI.</returns>
-    public async Task<Result<string>> OpenDocumentAsync(
+    public async Task<Result<string>> OpenAsync(
         WorkspaceFilePath file,
         CancellationToken cancellationToken
     )
     {
         using var held = await LockDocumentsAsync(cancellationToken);
-        return await OpenDocumentCoreAsync(file, cancellationToken);
+        return await OpenCoreAsync(file, paths.Listings(), cancellationToken);
     }
 
     /// <summary>
     /// Opens the documents one at a time, so their versions stay in order.
     /// </summary>
-    public async Task<Result<List<string>>> OpenDocumentsAsync(
+    public async Task<Result<List<string>>> OpenAllAsync(
         IReadOnlyCollection<WorkspaceFilePath> files,
         CancellationToken cancellationToken
     )
     {
         using var held = await LockDocumentsAsync(cancellationToken);
         var uris = new List<string>(files.Count);
+        var listings = paths.Listings();
         foreach (var file in files)
         {
             if (
-                (await OpenDocumentCoreAsync(file, cancellationToken)).IsError(
+                (await OpenCoreAsync(file, listings, cancellationToken)).IsError(
                     out var error,
                     out var uri
                 )
@@ -128,9 +166,7 @@ internal sealed partial class RoslynConnection
         return _workspaceFiles.CopyStamps();
     }
 
-    public async Task<Result<WorkspaceFilePath[]>> WorkspaceFilesAsync(
-        CancellationToken cancellationToken
-    )
+    public async Task<Result<WorkspaceFilePath[]>> FilesAsync(CancellationToken cancellationToken)
     {
         if (await SynchronizeAsync(cancellationToken) is ToolError error)
             return error;
@@ -139,12 +175,14 @@ internal sealed partial class RoslynConnection
         return _workspaceFiles.Files.ToArray();
     }
 
-    private async Task<Result<string>> OpenDocumentCoreAsync(
+    /// <param name="listings">Shared by the documents of one batch, which repeat their folders.</param>
+    private async Task<Result<string>> OpenCoreAsync(
         WorkspaceFilePath path,
+        FolderListings listings,
         CancellationToken cancellationToken
     )
     {
-        if (paths.Recheck(path) is ToolError linkError)
+        if (paths.Recheck(path, listings) is ToolError linkError)
             return linkError;
 
         if (!WorkspacePaths.IsCSharpFile(path))
@@ -164,7 +202,7 @@ internal sealed partial class RoslynConnection
 
         if (_documents.Count >= MAXIMUM_OPEN_DOCUMENTS)
         {
-            var closed = await CloseDocumentAsync(_openedOrder.First!.Value, cancellationToken);
+            var closed = await CloseAsync(_openedOrder.First!.Value, cancellationToken);
             if (closed is ToolError closeError)
                 return closeError;
         }
@@ -179,7 +217,7 @@ internal sealed partial class RoslynConnection
             return readError;
         }
 
-        var opened = await NotifyAsync(
+        var opened = await rpc.NotifyAsync(
             LspMethods.TEXT_DOCUMENT_DID_OPEN,
             new JsonObject
             {
@@ -210,7 +248,7 @@ internal sealed partial class RoslynConnection
         foreach (var path in _documents.Keys.ToArray())
         {
             cancellationToken.ThrowIfCancellationRequested();
-            if (await SynchronizeDocumentAsync(path, cancellationToken) is ToolError error)
+            if (await SynchronizeOpenAsync(path, cancellationToken) is ToolError error)
                 return error;
         }
 
@@ -262,13 +300,13 @@ internal sealed partial class RoslynConnection
         }
     }
 
-    private async Task<Result> SynchronizeDocumentAsync(
+    private async Task<Result> SynchronizeOpenAsync(
         WorkspaceFilePath path,
         CancellationToken cancellationToken
     )
     {
         if (FileStamp.Read(path) is not { } stamp)
-            return await CloseDocumentAsync(path, cancellationToken);
+            return await CloseAsync(path, cancellationToken);
 
         var document = _documents[path];
         if (stamp == document.Stamp)
@@ -286,7 +324,7 @@ internal sealed partial class RoslynConnection
 
             // Roslyn reads the file from disk once the document closes
             LogOversizedDocument(logger, path.FullPath);
-            return await CloseDocumentAsync(path, cancellationToken);
+            return await CloseAsync(path, cancellationToken);
         }
 
         if (string.Equals(document.Text, text, StringComparison.Ordinal))
@@ -296,7 +334,7 @@ internal sealed partial class RoslynConnection
         }
 
         var version = document.Version + 1;
-        var changed = await NotifyAsync(
+        var changed = await rpc.NotifyAsync(
             LspMethods.TEXT_DOCUMENT_DID_CHANGE,
             new JsonObject
             {
@@ -312,7 +350,7 @@ internal sealed partial class RoslynConnection
         return changed;
     }
 
-    private async Task<Result> SynchronizeClosedDocumentAsync(
+    private async Task<Result> SynchronizeClosedAsync(
         WorkspaceFilePath path,
         CancellationToken cancellationToken
     )
@@ -321,7 +359,8 @@ internal sealed partial class RoslynConnection
             return Result.Success;
 
         // Opening the document sends its saved text in order, unlike asynchronous watched-file notifications
-        if ((await OpenDocumentCoreAsync(path, cancellationToken)).IsError(out var error, out _))
+        var opened = await OpenCoreAsync(path, paths.Listings(), cancellationToken);
+        if (opened.IsError(out var error, out _))
         {
             if (!IsOversized(error))
                 return error;
@@ -330,15 +369,15 @@ internal sealed partial class RoslynConnection
             return Result.Success;
         }
 
-        return await CloseDocumentAsync(path, cancellationToken);
+        return await CloseAsync(path, cancellationToken);
     }
 
-    private async Task<Result> CloseDocumentAsync(
+    private async Task<Result> CloseAsync(
         WorkspaceFilePath path,
         CancellationToken cancellationToken
     )
     {
-        var closed = await NotifyAsync(
+        var closed = await rpc.NotifyAsync(
             LspMethods.TEXT_DOCUMENT_DID_CLOSE,
             new JsonObject { ["textDocument"] = new JsonObject { ["uri"] = path.ToUri() } },
             cancellationToken
@@ -349,6 +388,12 @@ internal sealed partial class RoslynConnection
         return closed;
     }
 
+    public void Dispose()
+    {
+        StopWatching();
+        _documentLock.Dispose();
+    }
+
     private static bool IsOversized(ToolError error) => ReferenceEquals(error, _oversizedDocument);
 
     private async ValueTask<LockRelease> LockDocumentsAsync(CancellationToken cancellationToken)
@@ -356,6 +401,12 @@ internal sealed partial class RoslynConnection
         await _documentLock.WaitAsync(cancellationToken);
         return new LockRelease(_documentLock);
     }
+
+    [LoggerMessage(
+        Level = LogLevel.Warning,
+        Message = "Skipped {Path}: the document exceeds the one million UTF-16 code unit limit."
+    )]
+    private static partial void LogOversizedDocument(ILogger logger, string path);
 
     private sealed record OpenDocument(
         string Text,

@@ -49,8 +49,8 @@ public sealed class ExtensionFallbackTests : TempWorkspaceTests
     }
 
     [Theory]
-    [InlineData(RoslynConnection.REQUEST_CANCELLED_CODE, 2)]
-    [InlineData(RoslynConnection.SERVER_CANCELLED_CODE, 2)]
+    [InlineData(LspErrorCodes.REQUEST_CANCELLED, 2)]
+    [InlineData(LspErrorCodes.SERVER_CANCELLED, 2)]
     [InlineData(HANDLER_FAILURE_CODE, 1)]
     public async Task DispatchFailureDisablesTheExtensionUnlessRoslynCancelledAsync(
         int errorCode,
@@ -101,7 +101,7 @@ public sealed class ExtensionFallbackTests : TempWorkspaceTests
                 {
                     if (
                         parameters?["messageName"]?.GetValue<string>()
-                        is RoslynConnection.EXPRESSION_MESSAGE
+                        is RoslynExtension.EXPRESSION_MESSAGE
                     )
                     {
                         Interlocked.Increment(ref expressionDispatches);
@@ -329,7 +329,7 @@ public sealed class ExtensionFallbackTests : TempWorkspaceTests
 
     // The expression handler throws, and the references handler finds one location
     private static Task<JsonNode?> DispatchAnswer(JsonNode? parameters, string foundPath) =>
-        parameters?["messageName"]?.GetValue<string>() is RoslynConnection.EXPRESSION_MESSAGE
+        parameters?["messageName"]?.GetValue<string>() is RoslynExtension.EXPRESSION_MESSAGE
             ? throw new LocalRpcException("The extension failed.")
             {
                 ErrorCode = HANDLER_FAILURE_CODE,
@@ -351,10 +351,10 @@ public sealed class ExtensionFallbackTests : TempWorkspaceTests
         new()
         {
             ["documentMessageHandlers"] = new JsonArray(
-                JsonValue.Create(RoslynConnection.REFERENCES_MESSAGE),
-                JsonValue.Create(RoslynConnection.CALLERS_MESSAGE),
-                JsonValue.Create(RoslynConnection.CALLEES_MESSAGE),
-                JsonValue.Create(RoslynConnection.EXPRESSION_MESSAGE)
+                JsonValue.Create(RoslynExtension.REFERENCES_MESSAGE),
+                JsonValue.Create(RoslynExtension.CALLERS_MESSAGE),
+                JsonValue.Create(RoslynExtension.CALLEES_MESSAGE),
+                JsonValue.Create(RoslynExtension.EXPRESSION_MESSAGE)
             ),
         };
 }

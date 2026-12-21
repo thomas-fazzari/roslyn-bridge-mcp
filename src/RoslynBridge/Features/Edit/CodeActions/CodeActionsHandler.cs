@@ -35,7 +35,7 @@ internal sealed class CodeActionsHandler(
             return captureError;
 
         var (versioned, range) = located;
-        var listed = await session.CodeActionsAsync(range, cancellationToken);
+        var listed = await session.Connection.CodeActionsAsync(range, cancellationToken);
         if (listed.IsError(out var requestError, out var actions))
             return requestError;
 
@@ -125,11 +125,11 @@ internal sealed class CodeActionsHandler(
         if (paths.Resolve(name).IsError(out var pathError, out var file))
             return pathError;
 
-        var opened = await session.OpenDocumentAsync(file, cancellationToken);
+        var opened = await session.Connection.Documents.OpenAsync(file, cancellationToken);
         if (opened.IsError(out var openError, out var uri))
             return openError;
 
-        var reported = await session.DiagnosticReportAsync(uri, cancellationToken);
+        var reported = await session.Connection.DiagnosticReportAsync(uri, cancellationToken);
         if (reported.IsError(out var reportError, out var report))
             return reportError;
 

@@ -17,7 +17,10 @@ internal sealed partial class NavigateHandler
         CancellationToken cancellationToken
     )
     {
-        var described = await session.DescribeExpressionAsync(position, cancellationToken);
+        var described = await session.Connection.Extension.DescribeExpressionAsync(
+            position,
+            cancellationToken
+        );
         if (described.IsError(out var error, out var facts))
             return error;
 
