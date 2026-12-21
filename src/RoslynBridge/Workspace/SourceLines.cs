@@ -1,8 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Thomas Fazzari
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-using RoslynBridge.Editing;
-
 namespace RoslynBridge.Workspace;
 
 /// <summary>
@@ -37,19 +35,14 @@ internal sealed class SourceLines
 
     public static Result<FileLines> ReadLines(WorkspaceFilePath file)
     {
-        string source;
         try
         {
-            source = File.ReadAllText(file.FullPath);
+            return new FileLines(File.ReadAllText(file.FullPath));
         }
         catch (Exception exception) when (ToolError.IsIo(exception))
         {
             return ToolError.Io(exception.Message);
         }
-
-        return new FileLines([
-            .. TextEdits.GetLines(source).Select(line => source.Substring(line.Start, line.Length)),
-        ]);
     }
 
     /// <summary>
@@ -69,11 +62,11 @@ internal sealed class SourceLines
         return text;
     }
 
-    private static string Trim(string line)
+    private static string Trim(ReadOnlySpan<char> line)
     {
         var text = line.Trim();
         return text.Length <= MAXIMUM_LINE_CHARACTERS
-            ? text
-            : $"{text.AsSpan(0, MAXIMUM_LINE_CHARACTERS)}…";
+            ? text.ToString()
+            : $"{text[..MAXIMUM_LINE_CHARACTERS]}…";
     }
 }

@@ -256,10 +256,7 @@ internal sealed partial class NavigateHandler
     private static int DocumentationStart(FileLines lines, int firstLine)
     {
         var line = firstLine;
-        while (
-            line > 1
-            && lines[line - 1].AsSpan().TrimStart().StartsWith("///", StringComparison.Ordinal)
-        )
+        while (line > 1 && lines[line - 1].TrimStart().StartsWith("///", StringComparison.Ordinal))
         {
             line--;
         }

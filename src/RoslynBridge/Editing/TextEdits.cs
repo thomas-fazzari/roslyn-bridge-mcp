@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Thomas Fazzari
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+using System.Buffers;
 using RoslynBridge.Lsp.Protocol;
 
 namespace RoslynBridge.Editing;
@@ -8,6 +9,11 @@ namespace RoslynBridge.Editing;
 internal static class TextEdits
 {
     internal const int MAXIMUM_TEXT_EDIT_COUNT = 10_000;
+
+    // Roslyn's SourceText line breaks, which LSP positions count
+    internal static readonly SearchValues<char> LineBreaks = SearchValues.Create(
+        "\r\n\u0085\u2028\u2029"
+    );
 
     public static Result<string> Apply(string source, IReadOnlyList<TextEdit> edits)
     {
@@ -44,29 +50,24 @@ internal static class TextEdits
         return result.ToString();
     }
 
-    internal static List<LineSpan> GetLines(string source)
+    internal static List<LineSpan> GetLines(ReadOnlySpan<char> source)
     {
         var lines = new List<LineSpan>();
         var start = 0;
-        for (var index = 0; index < source.Length; index++)
+        while (source[start..].IndexOfAny(LineBreaks) is >= 0 and var length)
         {
-            if (!IsLineBreak(source[index]))
-                continue;
-
-            lines.Add(new LineSpan(start, index - start));
-            if (source[index] == '\r' && index + 1 < source.Length && source[index + 1] == '\n')
-                index++;
-
-            start = index + 1;
+            lines.Add(new LineSpan(start, length));
+            start += length;
+            start += LineBreakLength(source[start..]);
         }
 
         lines.Add(new LineSpan(start, source.Length - start));
         return lines;
     }
 
-    // Roslyn's SourceText line breaks, which LSP positions count
-    internal static bool IsLineBreak(char character) =>
-        character is '\r' or '\n' or '\u0085' or '\u2028' or '\u2029';
+    /// <param name="text">Starts with a line break.</param>
+    internal static int LineBreakLength(ReadOnlySpan<char> text) =>
+        text is ['\r', '\n', ..] ? 2 : 1;
 
     private static Result<Change> Parse(TextEdit edit, int index, List<LineSpan> lines) =>
         GetOffset(edit.Range.Start, lines) is not { } start
