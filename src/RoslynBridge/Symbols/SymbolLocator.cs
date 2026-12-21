@@ -170,7 +170,7 @@ internal sealed class SymbolLocator(
         if (lines?.Contains(oneBasedLine) is not true)
             return NO_NEAREST_HINT;
 
-        var line = lines[oneBasedLine];
+        var line = lines[oneBasedLine].ToString();
         var candidates = Names(line)
             .OrderBy(name => Distance(name, position.Character))
             .Take(MAXIMUM_NEARBY_NAMES);

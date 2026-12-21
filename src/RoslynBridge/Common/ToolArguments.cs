@@ -46,19 +46,17 @@ internal static class ToolArguments
 
     private static Result CheckArguments(Tool tool, IDictionary<string, JsonElement> arguments)
     {
-        var known = tool.InputSchema.TryGetProperty("properties", out var properties)
-            ? properties
-                .EnumerateObject()
-                .ToDictionary(
-                    property => property.Name,
-                    property => property.Value,
-                    StringComparer.Ordinal
-                )
-            : [with(StringComparer.Ordinal)];
+        // A tool without parameters publishes no properties
+        tool.InputSchema.TryGetProperty("properties", out var properties);
         foreach (var (name, value) in arguments.ToArray())
         {
-            if (!known.TryGetValue(name, out var property))
-                return UnknownArgument(tool.Name, name, known.Keys);
+            if (
+                properties.ValueKind is not JsonValueKind.Object
+                || !properties.TryGetProperty(name, out var property)
+            )
+            {
+                return UnknownArgument(tool.Name, name, properties);
+            }
 
             if (value.ValueKind is not JsonValueKind.String || !DeclaresArray(property))
                 continue;
@@ -86,12 +84,12 @@ internal static class ToolArguments
             : ToolError.InvalidRequest($"Missing argument '{missing}' for {tool.Name}.");
     }
 
-    private static ToolError UnknownArgument(
-        string tool,
-        string name,
-        IReadOnlyCollection<string> valid
-    )
+    private static ToolError UnknownArgument(string tool, string name, JsonElement properties)
     {
+        List<string> valid =
+            properties.ValueKind is JsonValueKind.Object
+                ? [.. properties.EnumerateObject().Select(property => property.Name)]
+                : [];
         var message = $"Unknown argument '{name}' for {tool}.";
         if (Suggest(name, valid) is { } suggestion)
             message += $" Did you mean '{suggestion}'?";

@@ -26,7 +26,7 @@ public sealed class ByRefAccessTests
     {
         ArgumentNullException.ThrowIfNull(marked);
         var column = marked.IndexOf('|', StringComparison.Ordinal);
-        var lines = new FileLines(["// first", marked.Remove(column, 1)]);
+        var lines = new FileLines($"// first\n{marked.Remove(column, 1)}");
 
         var use = ByRefAccess.Of(lines, new SourcePosition(2, column + 1));
 
@@ -40,7 +40,7 @@ public sealed class ByRefAccessTests
     public void IgnoresPositionsOutsideTheText(int line, int character)
     {
         var use = ByRefAccess.Of(
-            new FileLines(["Update(ref _count)"]),
+            new FileLines("Update(ref _count)"),
             new SourcePosition(line, character)
         );
 

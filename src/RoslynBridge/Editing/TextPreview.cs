@@ -219,23 +219,16 @@ internal static class TextPreview
     {
         var line = Math.Max(1, origin.Line);
         var character = Math.Max(1, origin.Character);
-        for (var index = 0; index < offset; index++)
+        var rest = text.AsSpan(0, offset);
+        while (rest.IndexOfAny(TextEdits.LineBreaks) is >= 0 and var length)
         {
-            if (TextEdits.IsLineBreak(text[index]))
-            {
-                if (text[index] == '\r' && index + 1 < offset && text[index + 1] == '\n')
-                    index++;
-
-                line++;
-                character = 1;
-            }
-            else
-            {
-                character++;
-            }
+            rest = rest[length..];
+            rest = rest[TextEdits.LineBreakLength(rest)..];
+            line++;
+            character = 1;
         }
 
-        return new SourcePosition(line, character);
+        return new SourcePosition(line, character + rest.Length);
     }
 
     private readonly record struct LineBlock(int OldStart, int OldEnd, int NewStart, int NewEnd);

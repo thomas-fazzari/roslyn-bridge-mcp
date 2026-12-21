@@ -154,7 +154,7 @@ internal sealed record SymbolName(ImmutableArray<string> Segments, string? Param
         for (var index = 0; index < text.Length; index++)
         {
             depth += Depth(text, index);
-            if (depth == 0 && string.CompareOrdinal(text, index, value, 0, value.Length) == 0)
+            if (depth == 0 && text.AsSpan(index).StartsWith(value, StringComparison.Ordinal))
                 return index;
         }
 

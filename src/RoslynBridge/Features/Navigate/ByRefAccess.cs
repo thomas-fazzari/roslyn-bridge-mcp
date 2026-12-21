@@ -32,15 +32,24 @@ internal static class ByRefAccess
             return ByRefUse.ReadWrite;
 
         call = call[..^1].TrimEnd();
-        if (_readers.Any(name => call.EndsWith(name, StringComparison.Ordinal)))
+        if (EndsWithAny(call, _readers))
             return ByRefUse.Read;
 
-        return _writers.Any(name => call.EndsWith(name, StringComparison.Ordinal))
-            ? ByRefUse.Write
-            : ByRefUse.ReadWrite;
+        return EndsWithAny(call, _writers) ? ByRefUse.Write : ByRefUse.ReadWrite;
     }
 
-    private static string WithoutQualifier(string text)
+    private static bool EndsWithAny(ReadOnlySpan<char> text, string[] names)
+    {
+        foreach (var name in names)
+        {
+            if (text.EndsWith(name, StringComparison.Ordinal))
+                return true;
+        }
+
+        return false;
+    }
+
+    private static ReadOnlySpan<char> WithoutQualifier(ReadOnlySpan<char> text)
     {
         if (!text.EndsWith('.'))
             return text;
@@ -54,7 +63,7 @@ internal static class ByRefAccess
         return text[..end];
     }
 
-    private static bool EndsWithKeyword(string text, string keyword) =>
+    private static bool EndsWithKeyword(ReadOnlySpan<char> text, string keyword) =>
         text.EndsWith(keyword, StringComparison.Ordinal)
         && (text.Length == keyword.Length || !IsNameCharacter(text[^(keyword.Length + 1)]));
 
