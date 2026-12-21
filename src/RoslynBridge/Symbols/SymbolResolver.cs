@@ -257,30 +257,27 @@ internal sealed partial class SymbolResolver(RoslynSession session, WorkspacePat
         CancellationToken cancellationToken
     )
     {
-        var projectsByFile = new Dictionary<WorkspaceFilePath, HashSet<string>>();
         var sharedNames = declarations
             .GroupBy(declaration => declaration.Name, StringComparer.Ordinal)
             .Where(group => group.DistinctBy(declaration => declaration.File).Skip(1).Any());
-        foreach (var file in sharedNames.SelectMany(group => group).Select(d => d.File).Distinct())
-        {
-            var opened = await session.Connection.Documents.OpenAsync(file, cancellationToken);
-            if (opened.IsError(out var openError, out var uri))
-                return openError;
-
-            var contextLookup = await session.Connection.ProjectContextsAsync(
-                uri,
-                cancellationToken
-            );
-            if (contextLookup.IsError(out var contextsError, out var contexts))
-                return contextsError;
-
-            projectsByFile[file] = contexts
-                .Select(context => context.Id)
-                .OfType<string>()
-                .ToHashSet(StringComparer.Ordinal);
-        }
-
-        return projectsByFile;
+        var contexts = await ForEachDocumentAsync(
+            sharedNames
+                .SelectMany(group => group)
+                .Select(declaration => declaration.File)
+                .Distinct(),
+            session.Connection.ProjectContextsAsync,
+            cancellationToken
+        );
+        return contexts.Map(found =>
+            found.ToDictionary(
+                document => document.File,
+                document =>
+                    document
+                        .Answer.Select(context => context.Id)
+                        .OfType<string>()
+                        .ToHashSet(StringComparer.Ordinal)
+            )
+        );
     }
 
     private async Task<Result<IEnumerable<DeclaredSymbol>>> DeclaredMembersAsync(
@@ -305,35 +302,35 @@ internal sealed partial class SymbolResolver(RoslynSession session, WorkspacePat
         );
     }
 
-    // Opening a document changes the session, so only the symbol requests run concurrently
-    private async Task<
-        Result<List<(WorkspaceFilePath File, LspSymbol[] Symbols)>>
-    > DocumentSymbolsAsync(
+    private Task<Result<List<(WorkspaceFilePath File, LspSymbol[] Symbols)>>> DocumentSymbolsAsync(
         IEnumerable<WorkspaceFilePath> files,
+        CancellationToken cancellationToken
+    ) => ForEachDocumentAsync(files, session.Connection.DocumentSymbolsAsync, cancellationToken);
+
+    /// <summary>
+    /// Opens the files, then sends one request per document. Only the requests run concurrently, as
+    /// documents open in order.
+    /// </summary>
+    /// <param name="request">Takes the URI of the document.</param>
+    private async Task<Result<List<(WorkspaceFilePath File, T Answer)>>> ForEachDocumentAsync<T>(
+        IEnumerable<WorkspaceFilePath> files,
+        Func<string, CancellationToken, Task<Result<T>>> request,
         CancellationToken cancellationToken
     )
     {
-        var documents = new List<(WorkspaceFilePath File, LspSymbol[] Symbols)>();
-        // Batches stay within the open documents the session keeps
+        var documents = new List<(WorkspaceFilePath File, T Answer)>();
+        // Batches stay within the open documents the connection keeps
         foreach (var batch in files.Chunk(RoslynDocuments.MAXIMUM_OPEN_DOCUMENTS))
         {
-            if (
-                (await session.Connection.Documents.OpenAllAsync(batch, cancellationToken)).IsError(
-                    out var openError,
-                    out var uris
-                )
-            )
-            {
+            var opened = await session.Connection.Documents.OpenAllAsync(batch, cancellationToken);
+            if (opened.IsError(out var openError, out var uris))
                 return openError;
-            }
 
-            var responses = await Task.WhenAll(
-                uris.Select(uri => session.Connection.DocumentSymbolsAsync(uri, cancellationToken))
-            );
-            if (responses.All().IsError(out var error, out var symbols))
+            var responses = await Task.WhenAll(uris.Select(uri => request(uri, cancellationToken)));
+            if (responses.All().IsError(out var error, out var answers))
                 return error;
 
-            documents.AddRange(batch.Zip(symbols));
+            documents.AddRange(batch.Zip(answers));
         }
 
         return documents;

@@ -55,17 +55,15 @@ internal sealed class DiagnosticScanner(RoslynSession session)
         CancellationToken cancellationToken
     )
     {
-        // Each open discards diagnostics of earlier solution versions, so the batch opens before any pull
-        var opened = await session.Connection.Documents.OpenAllAsync(batch, cancellationToken);
-        if (opened.IsError(out var openError, out var uris))
-            return openError;
-
+        // Each open discards diagnostics of earlier solution versions, so this opens the batch before any pull
         var projects = await session.Connection.WaitForProjectsAsync(batch, cancellationToken);
         if (projects.IsError(out var waitError, out var miscellaneous))
             return waitError;
 
         var reports = await Task.WhenAll(
-            uris.Select(uri => session.Connection.DiagnosticReportAsync(uri, cancellationToken))
+            batch.Select(file =>
+                session.Connection.DiagnosticReportAsync(file.ToUri(), cancellationToken)
+            )
         );
         return reports
             .All()
