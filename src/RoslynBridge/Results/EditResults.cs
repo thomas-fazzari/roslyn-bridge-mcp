@@ -43,7 +43,7 @@ internal sealed record FilePreview(
 );
 
 /// <param name="Result">What Roslyn returned for the command, if anything.</param>
-internal sealed record CommandRun(bool Executed, JsonNode? Result = null);
+internal sealed record CommandRun(bool Executed, JsonElement? Result = null);
 
 /// <summary>
 /// Synchronized stays false until Roslyn is refreshed after the writes.
@@ -122,7 +122,7 @@ internal sealed record EditReceipt(bool Applied, IReadOnlyList<FileOperation> Op
 internal sealed record ProposalPreview(
     string ProposalId,
     IReadOnlyList<FilePreview> Files,
-    JsonNode? Command
+    JsonElement? Command
 ) : ToolResult
 {
     public bool Truncated => Files.Any(file => file.Truncated);

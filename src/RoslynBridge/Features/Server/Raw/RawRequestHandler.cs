@@ -25,11 +25,13 @@ internal sealed class RawRequestHandler(
 
         if (request.Method is LspMethods.WORKSPACE_EXECUTE_COMMAND)
         {
-            var command = new LspCommand(request.Parameters ?? []);
+            var command = new LspCommand(
+                JsonSerializer.SerializeToElement(request.Parameters ?? [])
+            );
             return (await executor.ExecuteCommandAsync(command, cancellationToken)).AsToolResult();
         }
 
-        var answer = await session.Connection.RequestAsync(
+        var answer = await session.Connection.RequestAsync<JsonElement?>(
             request.Method,
             request.Parameters,
             cancellationToken

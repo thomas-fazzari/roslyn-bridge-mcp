@@ -66,15 +66,15 @@ internal static class ResultText
     /// <summary>
     /// Compact JSON, with non-ASCII characters left unescaped.
     /// </summary>
-    internal static string Json(JsonNode? node)
+    internal static string Json(JsonElement? json)
     {
-        if (node is null)
+        if (json is not { } element)
             return "null";
 
         using var buffer = new MemoryStream();
         using (var writer = new Utf8JsonWriter(buffer, _jsonOptions))
         {
-            node.WriteTo(writer);
+            element.WriteTo(writer);
         }
 
         return Encoding.UTF8.GetString(buffer.GetBuffer(), 0, (int)buffer.Length);

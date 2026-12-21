@@ -146,7 +146,7 @@ public sealed class LspResultsExtensionsTests
             ["tags"] = new JsonArray(1),
         };
 
-        var result = diagnostic.Read<LspDiagnostic>().Succeeded().ToDiagnostic();
+        var result = diagnostic.Element().Read<LspDiagnostic>().Succeeded().ToDiagnostic();
 
         result
             .Should()
@@ -359,13 +359,13 @@ public sealed class LspResultsExtensionsTests
     }
 
     private static LspLocation[] ReadLocations(JsonArray locations) =>
-        locations.Read<LspLocation[]>().Succeeded();
+        locations.Element().Read<LspLocation[]>().Succeeded();
 
     private static LspSymbol[] ReadSymbols(JsonArray symbols) =>
-        symbols.Read<LspSymbol[]>().Succeeded();
+        symbols.Element().Read<LspSymbol[]>().Succeeded();
 
     private static List<SymbolItem> ReadCalls(JsonArray calls) =>
-        calls.Read<LspCall[]>().Succeeded().ToRelatedItems(_paths).Succeeded();
+        calls.Element().Read<LspCall[]>().Succeeded().ToRelatedItems(_paths).Succeeded();
 
     private static JsonObject Location(string file, int line, int character) =>
         LspLocationJson.Location(Path.Combine(_paths.Root, file), line, character);

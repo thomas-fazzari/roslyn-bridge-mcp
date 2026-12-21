@@ -6,7 +6,4 @@ namespace RoslynBridge.Lsp.Protocol;
 /// <summary>
 /// A <c>workspace/executeCommand</c> request parameter, sent as it is.
 /// </summary>
-internal sealed record LspCommand(JsonObject Raw)
-{
-    public JsonNode ToJson() => Raw.DeepClone();
-}
+internal sealed record LspCommand(JsonElement Raw);

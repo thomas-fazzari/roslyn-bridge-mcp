@@ -132,7 +132,7 @@ public sealed class SymbolResolverTests
 
     private static IEnumerable<SymbolDeclaration> Find(string requested) =>
         SymbolResolver.FindDeclarations(
-            [(_file, _documentSymbols.ReadArray<LspSymbol>().Succeeded())],
+            [(_file, _documentSymbols.Element().Read<LspSymbol[]>().Succeeded())],
             SymbolName.Parse(requested)!
         );
 }

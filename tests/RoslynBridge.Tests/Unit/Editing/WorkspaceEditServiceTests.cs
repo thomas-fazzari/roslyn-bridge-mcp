@@ -447,7 +447,8 @@ public sealed class WorkspaceEditServiceTests : TempWorkspaceTests
 
     private WorkspaceEditService CreateService() => new(new WorkspacePaths(Root));
 
-    private static WorkspaceEdit Parse(JsonObject edit) => WorkspaceEdit.Parse(edit).Succeeded();
+    private static WorkspaceEdit Parse(JsonObject edit) =>
+        WorkspaceEdit.Parse(edit.Element()).Succeeded();
 
     private static async Task AssertErrorAsync(
         Func<Task<Result<EditReceipt>>> apply,

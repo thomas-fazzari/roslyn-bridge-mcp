@@ -96,7 +96,7 @@ public sealed class SessionStartupTests : TempWorkspaceTests
 
         await session.EnsureStartedAsync(TestCt);
         // The answer to a request proves that the server has read the notifications before it
-        await session.Connection.RequestAsync(
+        await session.Connection.RequestAsync<JsonElement?>(
             LspMethods.WORKSPACE_SYMBOL,
             new JsonObject(),
             TestCt

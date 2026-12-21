@@ -46,7 +46,7 @@ internal sealed partial class RoslynConnection : IAsyncDisposable
     /// <summary>
     /// What Roslyn advertised, or null before it answered.
     /// </summary>
-    public JsonObject? Capabilities { get; private set; }
+    public JsonElement? Capabilities { get; private set; }
 
     public bool IsAlive => _rpc.IsAlive;
 
@@ -75,23 +75,27 @@ internal sealed partial class RoslynConnection : IAsyncDisposable
     }
 
     /// <inheritdoc cref="RoslynRpc.RequestAsync"/>
-    public Task<Result<JsonNode?>> RequestAsync(
+    public Task<Result<T?>> RequestAsync<T>(
         string method,
         JsonNode? parameters,
         CancellationToken cancellationToken
-    ) => _rpc.RequestAsync(method, parameters, cancellationToken);
+    ) => _rpc.RequestAsync<T>(method, parameters, cancellationToken);
 
     /// <summary>
     /// Routes the workspace/applyEdit requests of the command to <paramref name="onEdit"/>.
     /// </summary>
-    public Task<Result<JsonNode?>> ExecuteCommandAsync(
+    public Task<Result<JsonElement?>> ExecuteCommandAsync(
         LspCommand command,
         WorkspaceEditHandler onEdit,
         CancellationToken cancellationToken
     ) =>
         // Roslyn sends these requests over the connection that runs the command
         _callbacks.RoutingEditsAsync(onEdit, () =>
-            _rpc.RequestAsync(LspMethods.WORKSPACE_EXECUTE_COMMAND, command.Raw, cancellationToken)
+            _rpc.RequestAsync<JsonElement?>(
+                LspMethods.WORKSPACE_EXECUTE_COMMAND,
+                command.Raw.ToNode(),
+                cancellationToken
+            )
         );
 
     public async ValueTask DisposeAsync()
@@ -110,7 +114,7 @@ internal sealed partial class RoslynConnection : IAsyncDisposable
         if (initialized.IsError(out var error, out var answer))
             return error;
 
-        Capabilities = answer?["capabilities"]?.AsObject();
+        Capabilities = answer?.Capabilities;
 
         if (
             await _rpc.NotifyAsync(LspMethods.INITIALIZED, new JsonObject(), cancellationToken)

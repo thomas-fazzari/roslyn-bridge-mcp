@@ -189,5 +189,5 @@ public sealed class CommandEditsTests : TempWorkspaceTests
     private WorkspaceEditService CreateService() => new(new WorkspacePaths(Root));
 
     private static Result<WorkspaceEdit> Edit(string path, params JsonObject[] edits) =>
-        WorkspaceEdit.Parse(WorkspaceChanges(path, edits));
+        WorkspaceEdit.Parse(WorkspaceChanges(path, edits).Element());
 }

@@ -12,5 +12,5 @@ internal sealed class CapabilitiesHandler(RoslynSession session)
     public Task<Result<JsonResult>> HandleAsync(
         CapabilitiesRequest request,
         CancellationToken cancellationToken
-    ) => Task.FromResult<Result<JsonResult>>(new JsonResult(session.Capabilities?.DeepClone()));
+    ) => Task.FromResult<Result<JsonResult>>(new JsonResult(session.Capabilities));
 }

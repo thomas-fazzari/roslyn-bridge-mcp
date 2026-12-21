@@ -31,16 +31,16 @@ internal sealed partial class RoslynConnection
             parameters["previousResultId"] = resultId;
         }
 
-        var response = await _rpc.RequestAsync(
+        var response = await _rpc.RequestAsync<LspDiagnosticReport>(
             LspMethods.TEXT_DOCUMENT_DIAGNOSTIC,
             parameters,
             cancellationToken
         );
-        if (response.IsError(out var error, out var result))
+        if (response.IsError(out var error, out var report))
             return error;
 
-        if (result.Read<LspDiagnosticReport>().IsError(out var invalid, out var report))
-            return invalid;
+        if (report is null)
+            return ToolError.InvalidLspData("Roslyn returned no diagnostic report.");
 
         if (previous is not null && report.Kind is UNCHANGED_REPORT)
         {

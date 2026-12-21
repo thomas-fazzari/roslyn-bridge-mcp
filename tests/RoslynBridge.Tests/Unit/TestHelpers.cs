@@ -110,6 +110,9 @@ internal static class TestHelpers
         actual.Should().Be(expected, "file {0} should contain the expected text", path);
     }
 
+    public static JsonElement Element(this JsonNode node) =>
+        JsonSerializer.SerializeToElement(node);
+
     public static JsonObject WorkspaceChanges(string path, params JsonObject[] edits) =>
         new()
         {

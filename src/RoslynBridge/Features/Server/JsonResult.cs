@@ -5,7 +5,7 @@ using RoslynBridge.Results;
 
 namespace RoslynBridge.Features.Server;
 
-internal sealed record JsonResult(JsonNode? Value) : ToolResult
+internal sealed record JsonResult(JsonElement? Value) : ToolResult
 {
     internal override void Write(StringBuilder text, int budget) =>
         text.Append(ResultText.Json(Value));

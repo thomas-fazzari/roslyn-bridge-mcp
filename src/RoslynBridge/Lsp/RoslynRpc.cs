@@ -23,6 +23,8 @@ internal sealed partial class RoslynRpc(
 {
     internal const int MAXIMUM_PROTOCOL_BYTES = 16 * 1024 * 1024;
 
+    // The pipe capacity of Linux and macOS. The 4 KB default reads a large answer in hundreds of segments
+    private const int READ_BUFFER_BYTES = 64 * 1024;
     private const int STDERR_BUFFER_CHARACTERS = 2048;
     private const int STDERR_TAIL_CHARACTERS = 4096;
     private static readonly TimeSpan _shutdownTimeout = TimeSpan.FromSeconds(3);
@@ -52,28 +54,30 @@ internal sealed partial class RoslynRpc(
     }
 
     /// <summary>
-    /// A null value is a valid answer, as for a position without a symbol.
+    /// A null value is a valid answer, as for a position without a symbol. An answer that is not a
+    /// <typeparamref name="T"/> is an LSP error.
     /// </summary>
-    public Task<Result<JsonNode?>> RequestAsync(
+    /// <typeparam name="T">A nullable <see cref="JsonElement"/> for an answer whose shape varies.</typeparam>
+    public Task<Result<T?>> RequestAsync<T>(
         string method,
         JsonNode? parameters,
         CancellationToken cancellationToken
     ) =>
         BridgeTelemetry.TraceLspAsync(method, () =>
-            InvokeAsync(method, parameters, cancellationToken)
+            InvokeAsync<T>(method, parameters, cancellationToken)
         );
 
     /// <summary>
     /// Has no request timeout, as the caller limits the whole load.
     /// </summary>
-    public Task<Result<JsonObject?>> InitializeAsync(
+    public Task<Result<InitializeAnswer?>> InitializeAsync(
         JsonObject parameters,
         CancellationToken cancellationToken
-    ) => BridgeTelemetry.TraceLspAsync<JsonObject?>(LspMethods.INITIALIZE, async () =>
+    ) => BridgeTelemetry.TraceLspAsync<InitializeAnswer?>(LspMethods.INITIALIZE, async () =>
         {
             try
             {
-                return await Rpc.InvokeWithParameterObjectAsync<JsonObject?>(
+                return await Rpc.InvokeWithParameterObjectAsync<InitializeAnswer?>(
                     LspMethods.INITIALIZE,
                     parameters,
                     cancellationToken
@@ -154,7 +158,7 @@ internal sealed partial class RoslynRpc(
         }
     }
 
-    private async Task<Result<JsonNode?>> InvokeAsync(
+    private async Task<Result<T?>> InvokeAsync<T>(
         string method,
         JsonNode? parameters,
         CancellationToken cancellationToken
@@ -168,11 +172,7 @@ internal sealed partial class RoslynRpc(
         );
         try
         {
-            return await rpc.InvokeWithParameterObjectAsync<JsonNode?>(
-                method,
-                parameters,
-                timeout.Token
-            );
+            return await rpc.InvokeWithParameterObjectAsync<T?>(method, parameters, timeout.Token);
         }
         // StreamJsonRpc turns a RequestCancelled answer into a cancellation of the call
         catch (OperationCanceledException) when (!timeout.IsCancellationRequested)
@@ -242,7 +242,10 @@ internal sealed partial class RoslynRpc(
     private void Listen()
     {
         var reader = new BoundedPipeReader(
-            PipeReader.Create(server.Output),
+            PipeReader.Create(
+                server.Output,
+                new StreamPipeReaderOptions(bufferSize: READ_BUFFER_BYTES)
+            ),
             MAXIMUM_PROTOCOL_BYTES
         );
         var writer = PipeWriter.Create(server.Input);

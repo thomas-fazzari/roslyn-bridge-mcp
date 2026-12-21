@@ -8,14 +8,14 @@ internal static class WorkspaceEditJson
     extension(WorkspaceEdit)
     {
         /// <summary>
-        /// Turns <c>changes</c> into text document edits that accept any version. A null edit is empty.
+        /// Turns <c>changes</c> into text document edits that accept any version. Anything but an object is an empty edit.
         /// </summary>
-        public static Result<WorkspaceEdit> Parse(JsonObject? json)
+        public static Result<WorkspaceEdit> Parse(JsonElement? json)
         {
-            if (json is null)
+            if (json is not { ValueKind: JsonValueKind.Object } edit)
                 return WorkspaceEdit.Empty;
 
-            if (json.Read<WireEdit>().IsError(out var error, out var wire))
+            if (edit.Read<WireEdit>().IsError(out var error, out var wire))
                 return error;
 
             if (wire is { Changes: not null, DocumentChanges: not null })

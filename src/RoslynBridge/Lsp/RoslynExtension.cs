@@ -108,7 +108,7 @@ internal sealed partial class RoslynExtension(RoslynRpc rpc, ILogger logger)
         }
 
         // A failure of this long search says nothing about the other handlers, so they stay active
-        var searched = await rpc.RequestAsync(
+        var searched = await rpc.RequestAsync<ExtensionDispatch>(
             LspMethods.WORKSPACE_DISPATCH_EXTENSION_MESSAGE,
             new JsonObject
             {
@@ -183,7 +183,7 @@ internal sealed partial class RoslynExtension(RoslynRpc rpc, ILogger logger)
         var parameters = LspParameters.Document(position.Uri);
         parameters["messageName"] = messageName;
         parameters["message"] = LspParameters.Position(position.Position).ToJsonString();
-        var dispatched = await rpc.RequestAsync(
+        var dispatched = await rpc.RequestAsync<ExtensionDispatch>(
             LspMethods.TEXT_DOCUMENT_DISPATCH_EXTENSION_MESSAGE,
             parameters,
             cancellationToken
@@ -211,7 +211,7 @@ internal sealed partial class RoslynExtension(RoslynRpc rpc, ILogger logger)
             return Result.Success;
         }
 
-        var activated = await rpc.RequestAsync(
+        var activated = await rpc.RequestAsync<ExtensionActivation>(
             LspMethods.SERVER_ACTIVATE_EXTENSION,
             new JsonObject { ["assemblyFilePath"] = _extensionPath },
             cancellationToken
@@ -226,13 +226,7 @@ internal sealed partial class RoslynExtension(RoslynRpc rpc, ILogger logger)
             return Result.Success;
         }
 
-        var read = answer is null ? ExtensionActivation.None : answer.Read<ExtensionActivation>();
-        if (read.IsError(out var invalid, out var activation))
-        {
-            LogExtensionUnavailable(logger, invalid.Message);
-            return Result.Success;
-        }
-
+        var activation = answer ?? ExtensionActivation.None;
         var unregisteredDocuments = Unregistered(
             activation.DocumentMessageHandlers,
             _documentHandlers

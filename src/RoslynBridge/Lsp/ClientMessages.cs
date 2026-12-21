@@ -3,9 +3,12 @@
 
 namespace RoslynBridge.Lsp;
 
+/// <param name="Capabilities">Kept as JSON, as the bridge shows them as they are.</param>
+internal sealed record InitializeAnswer(JsonElement? Capabilities = null);
+
 internal sealed record ConfigurationParams(JsonElement[] Items);
 
-internal sealed record ApplyWorkspaceEditParams(JsonObject Edit);
+internal sealed record ApplyWorkspaceEditParams(JsonElement Edit);
 
 internal sealed record ApplyWorkspaceEditResult(bool Applied, string? FailureReason = null);
 
