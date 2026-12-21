@@ -9,7 +9,7 @@ namespace RoslynBridge.Tests.Unit;
 public sealed class WorkspacePathsTests : TempWorkspaceTests
 {
     [Fact]
-    public async Task EnumerateFilesSkipsExcludedSubtreesAsync()
+    public async Task CSharpFilesSkipsExcludedSubtreesAsync()
     {
         foreach (var directory in WorkspacePaths.ExcludedDirectories)
         {
@@ -27,18 +27,13 @@ public sealed class WorkspacePathsTests : TempWorkspaceTests
         );
         var paths = new WorkspacePaths(Root);
 
-        paths
-            .EnumerateFiles(TestCt)
-            .Succeeded()
-            .Select(file => file.Path.FullPath)
-            .Should()
-            .Equal(source);
+        paths.CSharpFiles(TestCt).Succeeded().Select(file => file.FullPath).Should().Equal(source);
     }
 
     [Theory]
     [InlineData("analysis")]
     [InlineData("research")]
-    public async Task EnumerateFilesKeepsSourceDirectoriesAsync(string directory)
+    public async Task CSharpFilesKeepsSourceDirectoriesAsync(string directory)
     {
         var source = await WriteFileAsync(
             Root,
@@ -47,18 +42,13 @@ public sealed class WorkspacePathsTests : TempWorkspaceTests
         );
         var paths = new WorkspacePaths(Root);
 
-        paths
-            .EnumerateFiles(TestCt)
-            .Succeeded()
-            .Select(file => file.Path.FullPath)
-            .Should()
-            .Equal(source);
+        paths.CSharpFiles(TestCt).Succeeded().Select(file => file.FullPath).Should().Equal(source);
         paths.IsWatchedDirectory(directory).Should().BeTrue();
     }
 
     [Fact]
     [UnsupportedOSPlatform("windows")]
-    public async Task EnumerateFilesSkipsUnreadableDirectoriesAsync()
+    public async Task CSharpFilesSkipsUnreadableDirectoriesAsync()
     {
         Assert.SkipWhen(OperatingSystem.IsWindows(), "Unix permissions are required.");
 
@@ -72,9 +62,9 @@ public sealed class WorkspacePathsTests : TempWorkspaceTests
             var paths = new WorkspacePaths(Root);
 
             paths
-                .EnumerateFiles(TestCt)
+                .CSharpFiles(TestCt)
                 .Succeeded()
-                .Select(file => file.Path.FullPath)
+                .Select(file => file.FullPath)
                 .Should()
                 .Equal(source);
         }
@@ -194,12 +184,9 @@ public sealed class WorkspacePathsTests : TempWorkspaceTests
         var paths = new WorkspacePaths(Root);
 
         paths.Exclude([SAMPLES]);
-        var first = paths.EnumerateFiles(TestCt).Succeeded().ConvertAll(file => file.Path.FullPath);
+        var first = paths.CSharpFiles(TestCt).Succeeded().ConvertAll(file => file.FullPath);
         paths.Exclude([VENDOR]);
-        var second = paths
-            .EnumerateFiles(TestCt)
-            .Succeeded()
-            .ConvertAll(file => file.Path.FullPath);
+        var second = paths.CSharpFiles(TestCt).Succeeded().ConvertAll(file => file.FullPath);
 
         first.Should().BeEquivalentTo([kept, inVendor]);
         second.Should().BeEquivalentTo([kept, inSamples]);

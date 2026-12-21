@@ -66,10 +66,15 @@ internal sealed class WorkspacePaths(string root)
         ".csproj",
     }.ToFrozenSet(StringComparer.OrdinalIgnoreCase);
 
+    private readonly ConcurrentDictionary<string, FolderListing> _listings = new(
+        StringComparer.Ordinal
+    );
+    private FrozenSet<string> _excluded = ExcludedDirectories;
+
     public string Root { get; } =
         OnDiskSpelling(Path.TrimEndingDirectorySeparator(Path.GetFullPath(root)));
 
-    public static bool IsCSharpFile(string path) =>
+    public static bool IsCSharpFile(ReadOnlySpan<char> path) =>
         path.EndsWith(".cs", StringComparison.OrdinalIgnoreCase)
         || path.EndsWith(".csx", StringComparison.OrdinalIgnoreCase);
 
@@ -99,8 +104,16 @@ internal sealed class WorkspacePaths(string root)
     /// <summary>
     /// Checks a file again before the bridge opens or writes it, as a symbolic link may have appeared since it was resolved.
     /// </summary>
-    public Result Recheck(WorkspaceFilePath file) =>
-        ResolveCore(file.FullPath, Spelling.Given) is ToolError error ? error : Result.Success;
+    /// <param name="listings">Shared by the files of one batch. Null checks each folder on its own.</param>
+    public Result Recheck(WorkspaceFilePath file, FolderListings? listings = null) =>
+        ResolveCore(file.FullPath, Spelling.Given, listings) is ToolError error
+            ? error
+            : Result.Success;
+
+    /// <summary>
+    /// Folder contents for the paths of one answer or batch.
+    /// </summary>
+    public FolderListings Listings() => new(_listings);
 
     /// <summary>
     /// Handles a Windows drive written as c%3A, which <see cref="Uri.LocalPath"/> leaves unusable.
@@ -120,6 +133,7 @@ internal sealed class WorkspacePaths(string root)
     /// <summary>
     /// Returns null for a location outside the workspace or behind a symbolic link.
     /// </summary>
+    /// <param name="listings">Shared by the locations of one call, see <see cref="LocationResolver"/>.</param>
     public WorkspaceFilePath? TryGetWorkspaceFile(string uri, FolderListings? listings = null)
     {
         if (!Uri.TryCreate(uri, UriKind.Absolute, out var location) || !location.IsFile)
@@ -130,14 +144,6 @@ internal sealed class WorkspacePaths(string root)
             ? null
             : file;
     }
-
-    /// <summary>
-    /// The workspace file at <paramref name="uri"/>, otherwise the URI itself.
-    /// </summary>
-    public LocationFile LocationOf(string uri, FolderListings? listings = null) =>
-        TryGetWorkspaceFile(uri, listings) is { } file
-            ? new LocationFile.Workspace(file)
-            : new LocationFile.External(uri);
 
     /// <summary>
     /// Wraps a path without the checks of <see cref="Resolve"/>.
@@ -178,8 +184,6 @@ internal sealed class WorkspacePaths(string root)
         || string.Equals(relative, "..", StringComparison.Ordinal)
         || relative.StartsWith($"..{Path.DirectorySeparatorChar}", StringComparison.Ordinal);
 
-    private FrozenSet<string> _excluded = ExcludedDirectories;
-
     /// <summary>
     /// Replaces the names of an earlier call. The built-in list always applies.
     /// </summary>
@@ -189,26 +193,48 @@ internal sealed class WorkspacePaths(string root)
             names.Concat(ExcludedDirectories).ToFrozenSet(StringComparer.Ordinal)
         );
 
-    public bool IsExcludedDirectory(string name) => Volatile.Read(ref _excluded).Contains(name);
+    public bool IsExcludedDirectory(ReadOnlySpan<char> name) =>
+        Volatile.Read(ref _excluded).GetAlternateLookup<ReadOnlySpan<char>>().Contains(name);
 
     // Restore changes under obj must still reach Roslyn's file watchers
-    public bool IsWatchedDirectory(string name) =>
-        string.Equals(name, INTERMEDIATE_DIRECTORY_NAME, StringComparison.Ordinal)
-        || !IsExcludedDirectory(name);
+    public bool IsWatchedDirectory(ReadOnlySpan<char> name) =>
+        name is INTERMEDIATE_DIRECTORY_NAME || !IsExcludedDirectory(name);
 
-    public bool IsExcluded(WorkspaceFilePath file) => Components(file).Any(IsExcludedDirectory);
+    public bool IsExcluded(WorkspaceFilePath file)
+    {
+        var path = file.RelativePath.AsSpan();
+        foreach (var part in path.Split('/'))
+        {
+            if (IsExcludedDirectory(path[part]))
+                return true;
+        }
 
-    public bool IsWatched(WorkspaceFilePath file) => Components(file).All(IsWatchedDirectory);
+        return false;
+    }
 
-    public Result<List<WorkspaceFile>> EnumerateFiles(CancellationToken cancellationToken) =>
-        EnumerateFiles(name => !IsExcludedDirectory(name), cancellationToken);
+    public bool IsWatched(WorkspaceFilePath file)
+    {
+        var path = file.RelativePath.AsSpan();
+        foreach (var part in path.Split('/'))
+        {
+            if (!IsWatchedDirectory(path[part]))
+                return false;
+        }
+
+        return true;
+    }
 
     public bool ContainsProject()
     {
         try
         {
-            return Files(name => !IsExcludedDirectory(name), PROJECT_SEARCH_DEPTH)
-                .Any(file => _projectExtensions.Contains(Path.GetExtension(file.Path.FullPath)));
+            return Walk(
+                    static (ref _) => true,
+                    static name => HasExtension(name, _projectExtensions),
+                    name => !IsExcludedDirectory(name),
+                    PROJECT_SEARCH_DEPTH
+                )
+                .Any();
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {
@@ -216,8 +242,40 @@ internal sealed class WorkspacePaths(string root)
         }
     }
 
-    public Result<List<WorkspaceFile>> EnumerateWatchedFiles(CancellationToken cancellationToken) =>
-        EnumerateFiles(IsWatchedDirectory, cancellationToken);
+    /// <summary>
+    /// The C# files outside excluded directories. Reads no file metadata.
+    /// </summary>
+    public Result<List<WorkspaceFilePath>> CSharpFiles(CancellationToken cancellationToken) =>
+        Collect(
+            Walk(ToPath, static name => IsCSharpFile(name), name => !IsExcludedDirectory(name)),
+            cancellationToken
+        );
+
+    /// <summary>
+    /// The files outside excluded directories with one of <paramref name="extensions"/>.
+    /// </summary>
+    /// <param name="extensions">Compared by the comparer of the set.</param>
+    public Result<List<WorkspaceFile>> StampedFiles(
+        FrozenSet<string> extensions,
+        CancellationToken cancellationToken
+    ) =>
+        Collect(
+            Walk(
+                ToStampedFile,
+                name => HasExtension(name, extensions),
+                name => !IsExcludedDirectory(name)
+            ),
+            cancellationToken
+        );
+
+    /// <summary>
+    /// Every file that Roslyn may watch.
+    /// </summary>
+    public Result<List<WorkspaceFile>> WatchedFiles(CancellationToken cancellationToken) =>
+        Collect(Walk(ToStampedFile, static _ => true, IsWatchedDirectory), cancellationToken);
+
+    public static bool HasExtension(ReadOnlySpan<char> path, FrozenSet<string> extensions) =>
+        extensions.GetAlternateLookup<ReadOnlySpan<char>>().Contains(Path.GetExtension(path));
 
     private static bool EndsWithSegments(string relative, string suffix) =>
         relative.EndsWith(suffix, StringComparison.Ordinal)
@@ -273,7 +331,17 @@ internal sealed class WorkspacePaths(string root)
         return new WorkspaceFilePath(current, RelativePath(current));
     }
 
-    private string Relative(string fullPath) => Path.GetRelativePath(Root, fullPath);
+    private string Relative(string fullPath)
+    {
+        // Almost every path is under the root in its exact spelling, and GetRelativePath normalizes both paths again
+        var start = Root.Length + (Path.EndsInDirectorySeparator(Root) ? 0 : 1);
+        return
+            fullPath.Length > start
+            && fullPath[start - 1] == Path.DirectorySeparatorChar
+            && fullPath.StartsWith(Root, StringComparison.Ordinal)
+            ? fullPath[start..]
+            : Path.GetRelativePath(Root, fullPath);
+    }
 
     private static string OnDiskSpelling(string fullPath)
     {
@@ -339,24 +407,25 @@ internal sealed class WorkspacePaths(string root)
             }
         });
 
-    private static string[] Components(WorkspaceFilePath file) => file.RelativePath.Split('/');
+    private WorkspaceFilePath ToPath(ref FileSystemEntry entry)
+    {
+        var fullPath = entry.ToFullPath();
+        return new WorkspaceFilePath(fullPath, RelativePath(fullPath));
+    }
+
+    private WorkspaceFile ToStampedFile(ref FileSystemEntry entry) =>
+        new(ToPath(ref entry), new FileStamp(entry.Length, entry.LastWriteTimeUtc.UtcDateTime));
 
     // The walk skips symbolic links and unreadable directories, so its files need no link check
-    private FileSystemEnumerable<WorkspaceFile> Files(
-        Func<string, bool> includeDirectory,
+    private FileSystemEnumerable<T> Walk<T>(
+        FileSystemEnumerable<T>.FindTransform transform,
+        Func<ReadOnlySpan<char>, bool> includeFile,
+        Func<ReadOnlySpan<char>, bool> includeDirectory,
         int maximumDepth = int.MaxValue
     ) =>
         new(
             Root,
-            (ref entry) =>
-            {
-                var fullPath = entry.ToFullPath();
-                return new WorkspaceFile(
-                    new WorkspaceFilePath(fullPath, RelativePath(fullPath)),
-                    entry.Length,
-                    entry.LastWriteTimeUtc.UtcDateTime
-                );
-            },
+            transform,
             new EnumerationOptions
             {
                 RecurseSubdirectories = true,
@@ -366,19 +435,20 @@ internal sealed class WorkspacePaths(string root)
             }
         )
         {
-            ShouldIncludePredicate = static (ref entry) => !entry.IsDirectory,
-            ShouldRecursePredicate = (ref entry) => includeDirectory(entry.FileName.ToString()),
+            ShouldIncludePredicate = (ref entry) =>
+                !entry.IsDirectory && includeFile(entry.FileName),
+            ShouldRecursePredicate = (ref entry) => includeDirectory(entry.FileName),
         };
 
-    private Result<List<WorkspaceFile>> EnumerateFiles(
-        Func<string, bool> includeDirectory,
+    private static Result<List<T>> Collect<T>(
+        FileSystemEnumerable<T> found,
         CancellationToken cancellationToken
     )
     {
-        List<WorkspaceFile> files = [];
+        List<T> files = [];
         try
         {
-            foreach (var file in Files(includeDirectory))
+            foreach (var file in found)
             {
                 cancellationToken.ThrowIfCancellationRequested();
                 if (files.Count == MAXIMUM_FILE_COUNT)
@@ -404,73 +474,5 @@ internal sealed class WorkspacePaths(string root)
         OnDisk = 0,
         GivenFileName = 1,
         Given = 2,
-    }
-}
-
-/// <summary>
-/// Lists each folder once while <see cref="WorkspacePaths"/> resolves the locations of one tool call.
-/// </summary>
-internal sealed class FolderListings
-{
-    private readonly Dictionary<string, HashSet<string>> _folders = [with(StringComparer.Ordinal)];
-
-    /// <summary>
-    /// Whether <paramref name="folder"/> holds an entry spelled exactly <paramref name="name"/> that is not a reparse point.
-    /// </summary>
-    /// <remarks>
-    /// Such an entry already has its on-disk casing and needs no link check (any other entry takes the full checks).
-    /// </remarks>
-    public bool HasPlainEntry(string folder, string name)
-    {
-        if (!_folders.TryGetValue(folder, out var entries))
-        {
-            entries = List(folder);
-            _folders.Add(folder, entries);
-        }
-
-        return entries.Contains(name);
-    }
-
-    private static HashSet<string> List(string folder)
-    {
-        try
-        {
-            return
-            [
-                with(StringComparer.Ordinal),
-                .. new FileSystemEnumerable<string>(
-                    folder,
-                    static (ref entry) => entry.FileName.ToString(),
-                    new EnumerationOptions { AttributesToSkip = FileAttributes.ReparsePoint }
-                ),
-            ];
-        }
-        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
-        {
-            return [with(StringComparer.Ordinal)];
-        }
-    }
-}
-
-internal readonly record struct WorkspaceFile(
-    WorkspaceFilePath Path,
-    long Length,
-    DateTime LastWriteTimeUtc
-)
-{
-    public FileStamp Stamp => new(Length, LastWriteTimeUtc);
-}
-
-internal readonly record struct FileStamp(long Length, DateTime ModifiedUtc)
-{
-    /// <summary>
-    /// Returns null for a missing file or a symlink, which the workspace scan skips.
-    /// </summary>
-    public static FileStamp? Read(WorkspaceFilePath path)
-    {
-        var file = new FileInfo(path.FullPath);
-        return file.Exists && !file.Attributes.HasFlag(FileAttributes.ReparsePoint)
-            ? new FileStamp(file.Length, file.LastWriteTimeUtc)
-            : null;
     }
 }

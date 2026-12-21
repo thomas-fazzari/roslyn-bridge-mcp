@@ -223,7 +223,7 @@ internal sealed partial class ClientCallbacks(WorkspacePaths paths, ILogger logg
 
         return Uri.TryCreate(text[..pathEnd].ToString(), UriKind.Absolute, out var uri)
             ? new ProjectIssue(
-                paths.LocationOf(uri.AbsoluteUri),
+                new LocationResolver(paths).Resolve(uri.AbsoluteUri),
                 kind,
                 text[(pathEnd + PATH_END.Length)..].Trim().ToString()
             )

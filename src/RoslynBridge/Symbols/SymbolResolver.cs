@@ -483,15 +483,13 @@ internal sealed partial class SymbolResolver(RoslynSession session, WorkspacePat
             return error;
 
         var matches = new List<WorkspaceMatch>();
-        // Resolving a file checks each folder on disk, and a file declares many symbols
-        var files = new Dictionary<string, WorkspaceFilePath?>(StringComparer.Ordinal);
-        var listings = new FolderListings();
+        var files = new LocationResolver(paths);
         foreach (var result in results)
         {
             if (
                 SymbolName.Parse(result.Name) is { } found
                 && result.Location is { Uri: { } uri, Range: { } range }
-                && WorkspaceFile(uri) is { } file
+                && files.Resolve(uri).WorkspaceFile is { } file
             )
             {
                 matches.Add(
@@ -506,17 +504,6 @@ internal sealed partial class SymbolResolver(RoslynSession session, WorkspacePat
         }
 
         return matches;
-
-        WorkspaceFilePath? WorkspaceFile(string uri)
-        {
-            if (!files.TryGetValue(uri, out var file))
-            {
-                file = paths.TryGetWorkspaceFile(uri, listings);
-                files.Add(uri, file);
-            }
-
-            return file;
-        }
     }
 
     private static bool IsNamed(WorkspaceMatch match, string name) =>

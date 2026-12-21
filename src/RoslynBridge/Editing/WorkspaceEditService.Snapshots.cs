@@ -74,23 +74,27 @@ internal sealed partial class WorkspaceEditService
                 return _staleWorkspace;
         }
 
-        if (paths.EnumerateFiles(cancellationToken).IsError(out var error, out var files))
-            return error;
-
         // Build output under obj also contains generated props and editorconfig files, so only sources count
-        var projectFiles = 0;
-        foreach (var file in files.Where(file => IsProjectFile(file.Path)))
+        if (
+            paths
+                .StampedFiles(_projectExtensions, cancellationToken)
+                .IsError(out var error, out var projectFiles)
+        )
         {
-            projectFiles++;
+            return error;
+        }
+
+        foreach (var file in projectFiles)
+        {
             if (!snapshot.Files.TryGetValue(file.Path, out var stamp) || stamp != file.Stamp)
                 return _staleWorkspace;
         }
 
         var snapshotProjectFiles = snapshot
             .Files.Keys.Where(file => IsProjectFile(file) && !paths.IsExcluded(file))
-            .Take(projectFiles + 1)
+            .Take(projectFiles.Count + 1)
             .Count();
-        return projectFiles == snapshotProjectFiles ? Result.Success : _staleWorkspace;
+        return projectFiles.Count == snapshotProjectFiles ? Result.Success : _staleWorkspace;
     }
 
     private static FileStamp? Expected(WorkspaceSnapshot snapshot, WorkspaceFilePath path) =>
@@ -198,8 +202,8 @@ internal sealed partial class WorkspaceEditService
     }
 
     private static bool IsSourceFile(WorkspaceFilePath file) =>
-        _sourceExtensions.Contains(Path.GetExtension(file.FullPath));
+        WorkspacePaths.HasExtension(file.FullPath, _sourceExtensions);
 
     private static bool IsProjectFile(WorkspaceFilePath file) =>
-        _projectExtensions.Contains(Path.GetExtension(file.FullPath));
+        WorkspacePaths.HasExtension(file.FullPath, _projectExtensions);
 }

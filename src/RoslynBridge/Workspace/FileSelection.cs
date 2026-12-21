@@ -47,21 +47,16 @@ internal sealed class FileSelection(WorkspacePaths paths)
         var matcher = new Matcher(StringComparison.Ordinal);
         matcher.AddIncludePatterns(patterns);
         return paths
-            .EnumerateFiles(cancellationToken)
+            .CSharpFiles(cancellationToken)
             .Map(files =>
             {
-                var byFullPath = files.ToDictionary(
-                    file => file.Path.FullPath,
-                    file => file.Path,
-                    StringComparer.Ordinal
-                );
+                var byFullPath = files.ToDictionary(file => file.FullPath, StringComparer.Ordinal);
                 return matcher
                     .Match(paths.Root, byFullPath.Keys)
                     .Files.Select(match =>
                         byFullPath.GetValueOrDefault(Path.GetFullPath(match.Path, paths.Root))
                     )
                     .OfType<WorkspaceFilePath>()
-                    .Where(WorkspacePaths.IsCSharpFile)
                     .Order(WorkspaceFilePath.Order)
                     .ToList();
             });
