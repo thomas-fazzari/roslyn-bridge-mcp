@@ -285,7 +285,7 @@ internal sealed partial class WorkspaceFileTracker(WorkspacePaths paths, ILogger
         CancellationToken cancellationToken
     ) =>
         paths
-            .EnumerateWatchedFiles(cancellationToken)
+            .WatchedFiles(cancellationToken)
             .Map(found => found.ToDictionary(file => file.Path, file => file.Stamp));
 
     private void OnFileChanged(object sender, FileSystemEventArgs args) =>

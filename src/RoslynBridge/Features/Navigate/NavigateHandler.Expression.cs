@@ -27,8 +27,9 @@ internal sealed partial class NavigateHandler
         // The expression binds to a symbol, or else it has candidates
         var bound = facts.Symbol is not null;
         var symbols = facts.Symbol is { } symbol ? [symbol] : facts.Candidates ?? [];
+        var files = new LocationResolver(paths);
         var naming = await resolver.NameAsync(
-            [.. symbols.Select(item => item.ToSymbolItem(paths))],
+            [.. symbols.Select(item => item.ToSymbolItem(files))],
             cancellationToken
         );
         if (naming.IsError(out var namesError, out var items))

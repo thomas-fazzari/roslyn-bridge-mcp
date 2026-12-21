@@ -44,7 +44,7 @@ internal static class TestHelpers
     public static WorkspaceSnapshot Snapshot(string root) =>
         new(
             new WorkspacePaths(root)
-                .EnumerateWatchedFiles(TestCt)
+                .WatchedFiles(TestCt)
                 .Succeeded()
                 .ToDictionary(file => file.Path, file => file.Stamp),
             new Dictionary<WorkspaceFilePath, int>()

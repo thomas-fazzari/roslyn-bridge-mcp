@@ -14,14 +14,20 @@ internal static class LspResultsExtensions
         /// <summary>
         /// Call results also list their call sites.
         /// </summary>
-        public Result<List<SymbolItem>> ToRelatedItems(WorkspacePaths paths) =>
-            calls.Select(call => RelatedSymbol(call, paths)).All();
+        public Result<List<SymbolItem>> ToRelatedItems(WorkspacePaths paths)
+        {
+            var files = new LocationResolver(paths);
+            return calls.Select(call => RelatedSymbol(call, files)).All();
+        }
     }
 
     extension(HierarchyItem[] items)
     {
-        public List<SymbolItem> ToRelatedItems(WorkspacePaths paths) =>
-            [.. items.Select(item => Symbol(item.Symbol, paths))];
+        public List<SymbolItem> ToRelatedItems(WorkspacePaths paths)
+        {
+            var files = new LocationResolver(paths);
+            return [.. items.Select(item => item.Symbol.ToSymbolItem(files))];
+        }
     }
 
     extension(LspLocation[] locations)
@@ -32,9 +38,7 @@ internal static class LspResultsExtensions
         public Result<FoundLocations> FindLocations(WorkspacePaths paths, bool skipGenerated)
         {
             var found = new HashSet<SourceLocation>();
-            // Resolving a file checks each folder on disk, and a reference list repeats files
-            var files = new Dictionary<string, LocationFile>(StringComparer.Ordinal);
-            var listings = new FolderListings();
+            var files = new LocationResolver(paths);
             var generated = 0;
             foreach (var location in locations)
             {
@@ -57,13 +61,7 @@ internal static class LspResultsExtensions
                     continue;
                 }
 
-                if (!files.TryGetValue(uri, out var file))
-                {
-                    file = paths.LocationOf(uri, listings);
-                    files.Add(uri, file);
-                }
-
-                found.Add(new SourceLocation(file, range.Start.OneBased));
+                found.Add(new SourceLocation(files.Resolve(uri), range.Start.OneBased));
             }
 
             return new FoundLocations([.. found.Order(SourceLocation.Order)], generated);
@@ -73,49 +71,38 @@ internal static class LspResultsExtensions
     extension(LspSymbol symbol)
     {
         /// <param name="parent">The name of the containing symbol, which corrects the kind of a member.</param>
-        public SymbolItem ToSymbolItem(
-            WorkspacePaths paths,
-            string? parent = null,
-            FolderListings? listings = null
-        ) => Symbol(symbol, paths, parent, listings);
+        public SymbolItem ToSymbolItem(LocationResolver files, string? parent = null)
+        {
+            var range = symbol.SelectionRange ?? symbol.Location?.Range ?? symbol.Range;
+            var uri = symbol.Location?.Uri ?? symbol.Uri;
+            var kind = Qualified(symbol.Name, parent ?? ContainingType(symbol.ContainerName))
+                ?.CorrectedKind(symbol.Kind)
+                ?? symbol.Kind;
+
+            return new SymbolItem(
+                symbol.Name,
+                LspSymbolKinds.TryGetName(kind, out var kindName) ? kindName : null
+            )
+            {
+                // Roslyn often repeats the name as the detail
+                Detail = Distinct(symbol.Detail, symbol.Name),
+                Container = ContainerName(Distinct(symbol.ContainerName, symbol.Name)),
+                File = uri is null ? null : files.Resolve(uri),
+                Position = range?.Start.OneBased,
+            };
+        }
     }
 
-    private static Result<SymbolItem> RelatedSymbol(LspCall call, WorkspacePaths paths) =>
+    private static Result<SymbolItem> RelatedSymbol(LspCall call, LocationResolver files) =>
         (call.From ?? call.To) is not { } symbol
             ? ToolError.InvalidLspData("Roslyn returned a call without a symbol.")
             : (
-                Symbol(symbol, paths) with
+                symbol.ToSymbolItem(files) with
                 {
                     Calls = [.. (call.FromRanges ?? []).Select(range => range.Start.OneBased)],
                     Through = call.Through,
                 }
             );
-
-    private static SymbolItem Symbol(
-        LspSymbol symbol,
-        WorkspacePaths paths,
-        string? parent = null,
-        FolderListings? listings = null
-    )
-    {
-        var range = symbol.SelectionRange ?? symbol.Location?.Range ?? symbol.Range;
-        var uri = symbol.Location?.Uri ?? symbol.Uri;
-        var kind = Qualified(symbol.Name, parent ?? ContainingType(symbol.ContainerName))
-            ?.CorrectedKind(symbol.Kind)
-            ?? symbol.Kind;
-
-        return new SymbolItem(
-            symbol.Name,
-            LspSymbolKinds.TryGetName(kind, out var kindName) ? kindName : null
-        )
-        {
-            // Roslyn often repeats the name as the detail
-            Detail = Distinct(symbol.Detail, symbol.Name),
-            Container = ContainerName(Distinct(symbol.ContainerName, symbol.Name)),
-            File = uri is null ? null : paths.LocationOf(uri, listings),
-            Position = range?.Start.OneBased,
-        };
-    }
 
     private static string? Distinct(string? value, string name) =>
         value is { Length: > 0 } text && !string.Equals(text, name, StringComparison.Ordinal)
