@@ -13,24 +13,47 @@ internal static class LspJson
         RespectRequiredConstructorParameters = true,
     };
 
-    extension(JsonNode? node)
+    extension(JsonElement element)
     {
         /// <summary>
         /// Reports a missing or malformed field as invalid LSP data.
         /// </summary>
-        public Result<T> Read<T>() => Deserialize(() => node.Deserialize<T>(Options));
+        public Result<T> Read<T>() => Deserialize(() => element.Deserialize<T>(Options));
 
         /// <summary>
-        /// Returns none for a null or non-array result.
+        /// Returns null for a missing or null member, and for an element that is not an object.
         /// </summary>
-        public Result<T[]> ReadArray<T>() =>
-            node is JsonArray ? node.Read<T[]>() : Array.Empty<T>();
+        public JsonElement? Member(string name) =>
+            element.ValueKind is JsonValueKind.Object
+            && element.TryGetProperty(name, out var value)
+            && value.ValueKind is not JsonValueKind.Null
+                ? value
+                : null;
 
         /// <summary>
-        /// Returns null for a missing node or a node that is not a string.
+        /// Returns none for a missing member or a member that is not an array.
+        /// </summary>
+        public JsonElement[] Items(string name) =>
+            element.Member(name) is { ValueKind: JsonValueKind.Array } items
+                ? [.. items.EnumerateArray()]
+                : [];
+
+        /// <summary>
+        /// Returns null for an element that is not a string.
         /// </summary>
         public string? AsString() =>
-            node is JsonValue value && value.TryGetValue<string>(out var text) ? text : null;
+            element.ValueKind is JsonValueKind.String ? element.GetString() : null;
+
+        /// <summary>
+        /// A node for request parameters, which reads the element without copying it.
+        /// </summary>
+        public JsonNode? ToNode() =>
+            element.ValueKind switch
+            {
+                JsonValueKind.Object => JsonObject.Create(element),
+                JsonValueKind.Array => JsonArray.Create(element),
+                _ => JsonValue.Create(element),
+            };
     }
 
     /// <summary>

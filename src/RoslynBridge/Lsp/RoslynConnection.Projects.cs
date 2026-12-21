@@ -98,16 +98,12 @@ internal sealed partial class RoslynConnection
         CancellationToken cancellationToken
     )
     {
-        var response = await _rpc.RequestAsync(
+        var response = await _rpc.RequestAsync<ProjectContexts>(
             LspMethods.TEXT_DOCUMENT_GET_PROJECT_CONTEXTS,
             new JsonObject { ["_vs_textDocument"] = new JsonObject { ["uri"] = uri } },
             cancellationToken
         );
-        return response.Bind(result =>
-            result is null
-                ? Array.Empty<ProjectContext>()
-                : result.Read<ProjectContexts>().Map(found => found.Contexts ?? [])
-        );
+        return response.Map(found => found?.Contexts ?? []);
     }
 
     private enum Membership

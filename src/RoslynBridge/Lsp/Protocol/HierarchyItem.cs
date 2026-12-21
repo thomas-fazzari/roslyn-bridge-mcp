@@ -6,4 +6,4 @@ namespace RoslynBridge.Lsp.Protocol;
 /// <summary>
 /// A call or type hierarchy item. Roslyn expects <paramref name="Raw"/> back unchanged, because it carries its own data.
 /// </summary>
-internal sealed record HierarchyItem(LspSymbol Symbol, JsonNode Raw);
+internal sealed record HierarchyItem(LspSymbol Symbol, JsonElement Raw);

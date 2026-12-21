@@ -16,7 +16,7 @@ public sealed class ClientCallbacksTests : TempWorkspaceTests
         var callbacks = new ClientCallbacks(new WorkspacePaths(Root), NullLogger.Instance);
 
         var response = await callbacks.ApplyEditAsync(
-            new ApplyWorkspaceEditParams(RenameClassEdit(source)),
+            new ApplyWorkspaceEditParams(RenameClassEdit(source).Element()),
             TestCt
         );
 

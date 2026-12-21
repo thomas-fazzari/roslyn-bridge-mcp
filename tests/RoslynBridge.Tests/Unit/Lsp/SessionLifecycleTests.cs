@@ -22,7 +22,7 @@ public sealed class SessionLifecycleTests : TempWorkspaceTests
             return Task.FromResult<JsonNode?>(null);
         };
 
-        var failure = await session.Connection.RequestAsync(
+        var failure = await session.Connection.RequestAsync<JsonElement?>(
             LspMethods.WORKSPACE_SYMBOL,
             new JsonObject { ["query"] = "Greeter" },
             TestCt

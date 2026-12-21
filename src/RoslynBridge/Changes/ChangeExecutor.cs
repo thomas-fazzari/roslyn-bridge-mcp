@@ -141,7 +141,7 @@ internal sealed partial class ChangeExecutor(
             EditPreview preview => new ProposalPreview(
                 proposals.Remember(change with { Snapshot = preview.Snapshot }),
                 preview.Files,
-                change.Command?.ToJson()
+                change.Command?.Raw
             ),
         };
 

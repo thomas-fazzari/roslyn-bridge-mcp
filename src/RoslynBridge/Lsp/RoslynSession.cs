@@ -26,7 +26,7 @@ internal sealed partial class RoslynSession(
     /// <summary>
     /// What Roslyn advertised, or null without a connection.
     /// </summary>
-    public JsonObject? Capabilities => CurrentConnection?.Capabilities;
+    public JsonElement? Capabilities => CurrentConnection?.Capabilities;
 
     /// <summary>
     /// Changes each time a Roslyn connection stops, so state tied to one Roslyn process can tell it is stale.

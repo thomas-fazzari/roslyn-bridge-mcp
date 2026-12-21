@@ -172,7 +172,7 @@ public sealed class SessionDocumentTests : TempWorkspaceTests
     )
     {
         // Roslyn answers a request after the notifications that precede it
-        await session.Connection.RequestAsync(
+        await session.Connection.RequestAsync<JsonElement?>(
             LspMethods.WORKSPACE_SYMBOL,
             new JsonObject { ["query"] = string.Empty },
             TestCt

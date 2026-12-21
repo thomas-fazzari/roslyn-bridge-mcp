@@ -12,59 +12,69 @@ internal static class LspAnswers
     private const string CLIENT_COMMAND_PREFIX = "roslyn.client.";
 
     // A location result is null, one location or an array of them
-    public static Result<LspLocation[]> ReadLocations(JsonNode? answer) =>
+    public static Result<LspLocation[]> ReadLocations(JsonElement? answer) =>
         answer switch
         {
             null => Array.Empty<LspLocation>(),
-            JsonArray => answer.Read<LspLocation[]>(),
-            JsonObject => answer.Read<LspLocation>().Map(location => new[] { location }),
+            { ValueKind: JsonValueKind.Array } locations => locations.Read<LspLocation[]>(),
+            { ValueKind: JsonValueKind.Object } location => location
+                .Read<LspLocation>()
+                .Map(found => new[] { found }),
             _ => ToolError.InvalidLspData("Roslyn returned an invalid location result."),
         };
 
-    public static Result<HierarchyItem[]> ReadHierarchy(JsonNode? answer) =>
-        (answer as JsonArray ?? [])
-            .Select(item =>
-                item.Read<LspSymbol>().Map(symbol => new HierarchyItem(symbol, item!.DeepClone()))
-            )
+    public static Result<HierarchyItem[]> ReadHierarchy(JsonElement[]? answer) =>
+        (answer ?? [])
+            .Select(item => item.Read<LspSymbol>().Map(symbol => new HierarchyItem(symbol, item)))
             .All()
             .Map(items => items.ToArray());
 
-    public static string ReadHover(JsonNode? answer) => HoverText(answer?["contents"]).Trim();
+    /// <summary>
+    /// Accepts markup, a marked string or an array.
+    /// </summary>
+    public static string ReadHover(JsonElement? answer) =>
+        HoverText(answer?.Member("contents")).Trim();
 
-    public static Result<ResolvedCodeAction> ReadResolvedCodeAction(JsonNode? answer)
+    public static Result<ResolvedCodeAction> ReadResolvedCodeAction(JsonElement? answer)
     {
-        if (answer is not JsonObject value)
+        if (answer is not { ValueKind: JsonValueKind.Object } value)
             return ToolError.InvalidLspData("Roslyn could not resolve the code action.");
 
-        var command = value["command"] switch
+        // A code action holds its command, while a bare command names it
+        JsonElement? command = value.Member("command") switch
         {
-            JsonObject commandObject => commandObject,
-            JsonValue => value,
+            { ValueKind: JsonValueKind.Object } held => held,
+            { ValueKind: JsonValueKind.String } => value,
             _ => null,
         };
         if (IsClientCommand(command))
             command = null;
 
-        var rawEdit = value["edit"] as JsonObject;
-        return rawEdit is null && command is null
+        var edit = value.Member("edit");
+        return edit is not { ValueKind: JsonValueKind.Object } && command is null
             ? ToolError.InvalidLspData("The selected action contains no edit or command.")
             : WorkspaceEdit
-                .Parse(rawEdit)
-                .Map(edit => new ResolvedCodeAction(
-                    edit,
-                    command is null ? null : new LspCommand(command)
+                .Parse(edit)
+                .Map(parsed => new ResolvedCodeAction(
+                    parsed,
+                    command is { } raw ? new LspCommand(raw) : null
                 ));
     }
 
-    private static string HoverText(JsonNode? contents) =>
+    private static string HoverText(JsonElement? contents) =>
         contents switch
         {
-            JsonArray parts => string.Join("\n\n", parts.Select(HoverText)),
-            JsonObject markup => markup["value"].AsString() ?? string.Empty,
-            _ => contents.AsString() ?? string.Empty,
+            { ValueKind: JsonValueKind.Array } parts => string.Join(
+                "\n\n",
+                parts.EnumerateArray().Select(part => HoverText(part))
+            ),
+            { ValueKind: JsonValueKind.Object } markup => markup.Member("value")?.AsString()
+                ?? string.Empty,
+            { } text => text.AsString() ?? string.Empty,
+            null => string.Empty,
         };
 
-    private static bool IsClientCommand(JsonObject? command) =>
-        command?["command"].AsString() is { } name
+    private static bool IsClientCommand(JsonElement? command) =>
+        command?.Member("command")?.AsString() is { } name
         && name.StartsWith(CLIENT_COMMAND_PREFIX, StringComparison.Ordinal);
 }

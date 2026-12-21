@@ -37,12 +37,9 @@ internal sealed record ExtensionDispatch(
         ?? (ExtensionWasUnloaded ? "Roslyn unloaded the extension." : "Roslyn returned no result.");
 
     /// <returns>The JSON answer of the handler, or an error that gives the reason it has none.</returns>
-    public static Result<string> ReadAnswer(JsonNode? result)
+    public static Result<string> ReadAnswer(ExtensionDispatch? result)
     {
-        var read = result is null ? new ExtensionDispatch() : result.Read<ExtensionDispatch>();
-        if (read.IsError(out var invalid, out var dispatch))
-            return invalid;
-
+        var dispatch = result ?? new ExtensionDispatch();
         return dispatch.Answer is { } answer ? answer : ToolError.InvalidLspData(dispatch.Error);
     }
 }
