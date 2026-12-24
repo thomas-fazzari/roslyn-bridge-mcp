@@ -13,6 +13,10 @@ concurrency:
   group: pages
   cancel-in-progress: false
 
+defaults:
+  run:
+    shell: pwsh
+
 jobs:
   build:
     if: >-
@@ -28,7 +32,7 @@ jobs:
       - uses: jdx/mise-action@v5.6.0
         with:
           github_token: ${{ secrets.GITHUB_TOKEN }}
-          install_args: github:rust-lang/mdBook
+          install_args: github:rust-lang/mdBook powershell
       - uses: actions/configure-pages@v6.0.0
       - run: mise run docs:build
       - uses: actions/upload-pages-artifact@v5.0.0
