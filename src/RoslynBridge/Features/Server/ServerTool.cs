@@ -3,12 +3,12 @@
 
 using System.ComponentModel;
 using ModelContextProtocol.Protocol;
-using RoslynBridge.Common;
+using RoslynBridge.Contracts;
 using RoslynBridge.Features.Server.Capabilities;
 using RoslynBridge.Features.Server.Raw;
 using RoslynBridge.Features.Server.Reload;
 using RoslynBridge.Features.Server.Status;
-using RoslynBridge.Results;
+using RoslynBridge.Pipeline;
 
 namespace RoslynBridge.Features.Server;
 

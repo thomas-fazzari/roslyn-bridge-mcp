@@ -1,13 +1,13 @@
 // SPDX-FileCopyrightText: 2026 Thomas Fazzari
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+using RoslynBridge.Contracts;
 using RoslynBridge.Features.BulkNavigate;
 using RoslynBridge.Features.Diagnostics;
 using RoslynBridge.Features.Edit;
 using RoslynBridge.Features.Navigate;
 using RoslynBridge.Features.Server;
 using RoslynBridge.Features.Symbols;
-using RoslynBridge.Requests;
 
 namespace RoslynBridge.Tests;
 

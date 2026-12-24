@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 using Microsoft.Extensions.DependencyInjection;
-using RoslynBridge.Common;
-using RoslynBridge.Results;
+using RoslynBridge.Contracts;
+using RoslynBridge.Pipeline;
 
 namespace RoslynBridge.Features.BulkNavigate;
 

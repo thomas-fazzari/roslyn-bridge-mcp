@@ -1,11 +1,11 @@
 // SPDX-FileCopyrightText: 2026 Thomas Fazzari
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-using RoslynBridge.Changes;
-using RoslynBridge.Common;
+using RoslynBridge.Contracts;
+using RoslynBridge.Edits;
 using RoslynBridge.Lsp;
 using RoslynBridge.Lsp.Protocol;
-using RoslynBridge.Results;
+using RoslynBridge.Pipeline;
 
 namespace RoslynBridge.Features.Edit.RenameFile;
 

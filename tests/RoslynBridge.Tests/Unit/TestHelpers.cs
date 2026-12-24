@@ -3,10 +3,12 @@
 
 using Microsoft.Extensions.Logging.Abstractions;
 using ModelContextProtocol.Protocol;
-using RoslynBridge.Editing;
+using RoslynBridge.Contracts;
+using RoslynBridge.Edits;
 using RoslynBridge.Lsp;
 using RoslynBridge.Settings;
 using RoslynBridge.Tests.Fakes;
+using Result = RoslynBridge.Model.Result;
 
 namespace RoslynBridge.Tests.Unit;
 

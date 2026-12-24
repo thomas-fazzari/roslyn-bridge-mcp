@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Thomas Fazzari
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+using RoslynBridge.Contracts;
 using RoslynBridge.Tests.Fakes;
 using static RoslynBridge.Tests.Unit.TestHelpers;
 

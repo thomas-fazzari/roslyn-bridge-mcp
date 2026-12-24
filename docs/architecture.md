@@ -19,10 +19,9 @@ flowchart LR
     pipeline --> handler[Feature handler]
     handler --> symbols[Symbols]
     handler --> workspace[Workspace]
-    handler --> changes[Changes]
-    changes --> editing[Editing]
-    editing --> files[(Workspace files)]
-    handler & symbols & workspace & changes --> lsp[Lsp]
+    handler --> edits[Edits]
+    edits --> files[(Workspace files)]
+    handler & symbols & workspace & edits --> lsp[Lsp]
     files -.->|file watcher| lsp
     lsp <-->|LSP over stdio| roslyn[Roslyn language server]
     extension[RoslynBridge.Extension] -.->|loaded into| roslyn
@@ -31,10 +30,14 @@ flowchart LR
 ## Layout
 
 - `Features` has one folder per tool, with its tool class, requests, handlers and results.
-- `Common` has the pipeline that every call goes through: validation, the gate, the timeout, file resolution and the response.
-- `Symbols`, `Workspace`, `Changes` and `Editing` contain the code that several features share.
+- `Pipeline` has the steps that every call goes through: validation, the gate, the timeout, file resolution and the response.
+- `Contracts` has the requests that tools receive and the results that they return.
+- `Model` has the small types that every folder uses, such as positions, paths and `ToolError`.
+- `Symbols`, `Workspace` and `Edits` contain the code that several features share.
 - `Lsp` runs Roslyn and its session. `Lsp/Protocol` contains the LSP records and the parsing of answers.
 - `Hosting` contains the entry point and the `setup` command.
+
+In the extension, `References`, `Calls`, `Expression`, `Unused` and `Edits` each contain the handlers of one question. `Inactive` searches inactive code for them, and `Roslyn` has the extensions of Roslyn types. The unit tests use the folder names of `src/RoslynBridge`.
 
 ## Rules
 

@@ -4,9 +4,8 @@
 using System.ComponentModel;
 using System.ComponentModel.DataAnnotations;
 using ModelContextProtocol.Protocol;
-using RoslynBridge.Common;
-using RoslynBridge.Requests;
-using RoslynBridge.Results;
+using RoslynBridge.Contracts;
+using RoslynBridge.Pipeline;
 
 namespace RoslynBridge.Features.Navigate;
 

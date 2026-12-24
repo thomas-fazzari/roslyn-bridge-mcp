@@ -3,7 +3,7 @@
 
 using ModelContextProtocol.Protocol;
 using ModelContextProtocol.Server;
-using RoslynBridge.Results;
+using RoslynBridge.Contracts;
 
 namespace RoslynBridge.Telemetry;
 
