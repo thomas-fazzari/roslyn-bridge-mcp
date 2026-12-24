@@ -1,6 +1,6 @@
 # Contributing
 
-Read [the architecture](docs/architecture.md) and [the code and test rules](AGENTS.md) before your first change.
+Read [the architecture](docs/architecture.md), [the code rules](AGENTS.md) and [the test rules](tests/AGENTS.md) before your first change.
 
 ## Setup
 

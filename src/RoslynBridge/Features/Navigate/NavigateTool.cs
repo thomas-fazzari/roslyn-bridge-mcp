@@ -15,16 +15,17 @@ internal sealed class NavigateTool(
     IToolHandler<NavigateRequest, ToolResult> handler
 ) : IRoslynTool
 {
-    private const string ACTION_DESCRIPTION = "Navigation to perform.";
-    private const string CONTEXT_DESCRIPTION =
+    internal const string ACTION_DESCRIPTION =
+        "What to find. hover returns the type information and documentation. source returns the declaration's text. members lists what a type declares. expression gives the type, conversion, constant and chosen overload at a position. impact gathers the references, callers and implementations of a member, or the references and subtypes of a type.";
+    internal const string CONTEXT_DESCRIPTION =
         "Show the trimmed source line of each result position. Uses more tokens.";
-    private const string INHERITED_DESCRIPTION =
+    internal const string INHERITED_DESCRIPTION =
         "For members, also list the members that base classes in the workspace pass on, after the type's own.";
 
     public static string Name => "navigate";
 
     public static string Description =>
-        "Find the definition, type definition, implementations, references, callers, callees, supertypes or subtypes of a C# symbol, read its hover information or source, read the compiler facts of the expression or declared name at a position (type, conversion, constant, chosen overload), list a type's members, gather the impact of changing it, or list the reads or writes of a field, property, local, parameter or event. Name the symbol, or give its one-based position.";
+        "Find the definition, type definition, implementations, references, callers, callees, supertypes or subtypes of a C# symbol, or the reads and writes of a field, property, local, parameter or event. Also returns its documentation, source, members, compiler facts, or the impact of changing it. Name the symbol, or give its one-based position.";
 
     public static bool ReadOnly => true;
 

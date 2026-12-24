@@ -25,7 +25,7 @@ internal sealed class EditTool(
     public static string Name => "edit";
 
     public static string Description =>
-        "Preview and apply C# renames, file renames, fixes and refactorings. Calls without apply=true return a preview and a proposalId. Apply that proposal with the same action, its proposalId and apply=true. Positions are one-based.";
+        "Preview and apply C# renames, file renames, fixes and refactorings. Without apply=true, a call writes nothing and returns a preview or a listing of actions, with a proposalId. To apply it, send the same action, that proposalId and apply=true, with an actionIndex if it came from a listing. Positions are one-based.";
 
     public static bool ReadOnly => false;
 
@@ -35,9 +35,8 @@ internal sealed class EditTool(
         [Description(SymbolTarget.FILE_DESCRIPTION)] string? file = null,
         [Description(SymbolTarget.LINE_DESCRIPTION)] int? line = null,
         [Description(SymbolTarget.CHARACTER_DESCRIPTION)] int? character = null,
-        [Description("Optional one-based end line for a code action selection.")]
-            int? endLine = null,
-        [Description("Optional one-based UTF-16 end character for a code action selection.")]
+        [Description("One-based end line of a code action selection.")] int? endLine = null,
+        [Description("One-based UTF-16 end character of a code action selection.")]
             int? endCharacter = null,
         [Description("New symbol name, or the workspace-relative destination for rename_file.")]
             string? newName = null,
@@ -49,7 +48,7 @@ internal sealed class EditTool(
             int? actionIndex = null,
         [Description("Proposal identifier returned by a previous preview or listing.")]
             string? proposalId = null,
-        [Description("Apply the proposal. Without it, the call only returns a preview.")]
+        [Description("Write the change to disk. Set it only for a change the user asked for.")]
             bool apply = false,
         [Description("Also list suppress or configure code actions.")] bool all = false,
         [Description(Paging.LIMIT_DESCRIPTION)]

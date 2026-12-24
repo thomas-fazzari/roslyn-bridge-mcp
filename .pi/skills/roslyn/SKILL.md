@@ -5,32 +5,17 @@ description: Use the mcp__roslyn__* tools for any C# task, before grep or readin
 
 # Roslyn MCP
 
-## Setup
+Load the tools with `tool_search`, query `roslyn`. Then read the usage rules that the server ships, because Pi does not show them. In codemode:
 
-- Run `tool_search` with query `roslyn` once per session to load the tools.
+```js
+return (await describeNamespace("mcp__roslyn")).instructions;
+```
+
+Result formats and limits are in `docs/src/llms.txt`. Search it for the tool or error you need instead of reading it whole.
+
+## In this repository
+
+- `mcp__roslyn` is the installed release. Use it to work on the code.
+- `mcp__roslyn_dev` is a snapshot of this checkout. Use it to try a tool change as a client: run `mise run dev-tool`, then ask the user to reconnect `roslyn-dev`.
+- To check several files, use braces: `src/RoslynBridge/Features/{Navigate/NavigateTool,Symbols/SymbolsTool}.cs`.
 - Omit optional arguments you do not set. Never send `null`.
-- On error `loading`, retry the same call. `lsp {"action":"status"}` shows progress.
-
-## Navigation
-
-- Prefer `symbol` to a position. On `ambiguous_symbol` or `symbol_not_found`, send one returned candidate back unchanged.
-- Read a member with `source` and list a type with `members` instead of reading whole files.
-- Check `impact` before changing a symbol. Related symbols come back as names, so chain `callers` for callers of callers.
-- Batch independent lookups of known symbols with `bulk_navigate`.
-
-## Diagnostics
-
-- Check only the files the task touches, such as `src/RoslynBridge/Features/{Navigate/NavigateTool,Symbols/SymbolsTool}.cs`. Avoid scanning the whole workspace, split by project, with `"summary":true`.
-- After a timeout, narrow the scope. If one file still times out, report it and stop.
-- A truncated, incomplete, failed or `ids`-filtered result does not prove the files are clean. An `incomplete:` line lists files outside any project.
-- Diagnostics do not replace `mise run check`.
-
-## Edits
-
-- To fix a diagnostic, pass its code as `diagnostic` with `file` instead of a position.
-- The apply result ends with the diagnostics of the changed files. Without its totals line, run `diagnostics` on them.
-- On `stale_edit`, request a new preview. Never reuse an old ID. Proposals expire after five minutes and on reload.
-- A failed multi-file apply can leave partial changes. Read the receipt before retrying.
-- Run `lsp {"action":"reload"}` when results stay stale after external changes.
-
-Full reference with result formats: <https://thomas-fazzari.github.io/roslyn-bridge-mcp/llms.txt>

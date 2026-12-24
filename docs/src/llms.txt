@@ -51,8 +51,7 @@ DIAGNOSTICS
 ===========
 
 Read errors, warnings and analyzer suggestions from saved C# files.
-Start with the files affected by the task. To check that the MCP works,
-request diagnostics for one known C# file.
+Check the files the task changed, and the files that use a signature it changed.
 
 One file:
 diagnostics {"file":"src/Calculator.cs"}
@@ -122,16 +121,14 @@ A truncated result gives the next offset. Send it as offset to skip that many
 diagnostics, or code lines with summary. Diagnostics are in file, line and
 character order, so pages do not overlap. offset never changes the totals.
 A scan accepts at most 1000 files. Narrow the glob if it exceeds this limit.
-When the result is truncated, split the selection into narrower requests.
 Report the checked scope. A failed, incomplete or truncated response cannot
 establish that the workspace is clean.
-After writing files yourself, rerun diagnostics on them. An edit applied
+After you finish writing files yourself, run diagnostics on them. An edit applied
 through the edit tool already reports the diagnostics of its changed files.
-A clean diagnostic report does not replace tests or validate runtime behavior.
+A clean report does not replace a build or tests.
 
 After a timeout, narrow the selection. If a single-file retry also times out,
 report the failure and stop retrying that request.
-Attribute the cause only when logs support it.
 
 SYMBOL NAVIGATION
 =================
@@ -217,6 +214,12 @@ symbols {"query":"Calculator","limit":50}
 For workspace search, omit file. When file is present, query is not used.
 Use symbols to locate a declaration, then navigation for semantic relationships.
 
+Symbols use the line shape of callers, described in RESULTS. Document symbols
+omit the file, give the declaration end after a dash, as in 5:18-9:2, and indent
+members under their container. limit and offset count nested members too. A
+skipped container leaves its listed members at its own level. Workspace symbols
+end with "in CONTAINER".
+
 UNUSED CODE
 -----------
 Types and members that nothing uses, or that only unused code or tests use:
@@ -275,6 +278,8 @@ RESULTS
 Results are text lines. Positions are line:character, both one-based, with
 UTF-16 characters. Files inside the workspace use relative paths. External and
 generated locations, and files behind a symbolic link, keep their absolute URI.
+hover returns plain text. Use the lsp tool with action=request for raw LSP
+locations, full ranges and location link metadata.
 
 definition, type_definition, implementation and references return one line per file:
 src/Foo.cs 42:17 81:9
@@ -472,20 +477,11 @@ When the sections do not all fit, the largest ones are left out and named with
 their sizes on a final "omitted to fit:" line. Request those alone or in a
 smaller batch.
 
-Symbols use the same line shape. Document symbols omit the file, give the
-declaration end after a dash, as in 5:18-9:2, and indent members under their
-container. limit and offset count nested members too. A skipped container leaves
-its listed members at its own level. Workspace symbols end with "in CONTAINER".
-Hover returns plain text.
-Use the lsp tool with action=request for raw LSP locations, full ranges and
-location link metadata. Raw results and capabilities are JSON.
-
 SEMANTIC EDITS
 ==============
 
-Keep edits within the user's requested scope. A preview-only request does not
-authorize applying changes. Follow an implementation request through its
-authorized edits and validation without adding a separate approval step.
+Apply only a change the user asked for, without another confirmation. After a
+preview-only request, stop there.
 
 RENAME A SYMBOL
 ---------------
