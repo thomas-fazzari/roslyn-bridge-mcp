@@ -57,7 +57,9 @@ flowchart LR
 
 The finders of Roslyn miss some inserted calls, such as the `Dispose` of a `foreach` or the methods of a query expression. `callers` finds them by walking the operations of the syntax that can hide such a call, in the projects that can see the member. It does nothing for an ordinary member. `callees` walks the whole declaration.
 
-Roslyn keeps a `#if` branch that no loaded framework compiles as plain text. `InactiveBranches` finds the branches that hold a name and compiles their projects again with the preprocessor symbols that activate them, in at most 8 variants of the solution. `references`, `callers` and `unused` search the symbol in each variant.
+Roslyn keeps a `#if` branch that no loaded framework compiles as plain text. `InactiveBranches` finds the branches that hold a name and compiles their projects again with the preprocessor symbols that activate them, in at most 8 variants of the solution. `references`, `callers`, `unused` and `rename` search the symbol in each variant.
+
+The edit of `textDocument/rename` has no inactive code, and it has conflict markers where the frameworks of a file need different texts. The rename handler renames the symbol in each framework and variant, keeps the longest text of each place and checks that the name still binds to the same declaration. When the handler fails, the edit of the LSP request stays. The bridge refuses an edit that adds a conflict marker.
 
 When Roslyn returns an error or an invalid answer for the handler of `references`, `callers` or `callees`, the bridge logs a warning, disables only that handler until Roslyn restarts and uses the LSP request. `reads` and `writes` share the `references` handler. A request that Roslyn cancels disables no handler and still uses the LSP request. `unused` and `expression` have no fallback. They return `lsp_error`, and the next call tries the handler again.
 

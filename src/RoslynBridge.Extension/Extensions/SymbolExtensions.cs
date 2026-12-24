@@ -10,7 +10,7 @@ namespace RoslynBridge.Extension;
 
 internal static partial class SymbolExtensions
 {
-    private const string ATTRIBUTE_SUFFIX = "Attribute";
+    internal const string ATTRIBUTE_SUFFIX = "Attribute";
     private const string DEBUGGER_DISPLAY_NAME = "System.Diagnostics.DebuggerDisplayAttribute";
     private const string STRUCT_LAYOUT_NAME =
         "System.Runtime.InteropServices.StructLayoutAttribute";

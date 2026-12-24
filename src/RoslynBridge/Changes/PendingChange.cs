@@ -15,11 +15,13 @@ internal closed record PendingChange(LspAction Action, WorkspaceSnapshot Snapsho
 /// <summary>
 /// An edit that Roslyn computed, with the command that completes it.
 /// </summary>
+/// <param name="Unbound">Places in inactive code that the edit leaves out.</param>
 internal sealed record ProposedEdit(
     LspAction Action,
     WorkspaceSnapshot Snapshot,
     WorkspaceEdit Edit,
-    LspCommand? Command = null
+    LspCommand? Command = null,
+    IReadOnlyList<LspLocation>? Unbound = null
 ) : PendingChange(Action, Snapshot);
 
 /// <summary>

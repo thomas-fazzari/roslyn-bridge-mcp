@@ -15,6 +15,7 @@ internal sealed partial class RoslynExtension(RoslynRpc rpc, ILogger logger)
     internal const string CALLERS_MESSAGE = "RoslynBridge.Extension.CallersHandler";
     internal const string CALLEES_MESSAGE = "RoslynBridge.Extension.CalleesHandler";
     internal const string EXPRESSION_MESSAGE = "RoslynBridge.Extension.ExpressionHandler";
+    internal const string RENAME_MESSAGE = "RoslynBridge.Extension.RenameHandler";
     internal const string UNUSED_MESSAGE = "RoslynBridge.Extension.UnusedHandler";
 
     private static readonly string _extensionPath = Path.Combine(
@@ -29,6 +30,7 @@ internal sealed partial class RoslynExtension(RoslynRpc rpc, ILogger logger)
         new(CALLERS_MESSAGE, "callers (uses the LSP request)"),
         new(CALLEES_MESSAGE, "callees (uses the LSP request)"),
         new(EXPRESSION_MESSAGE, "expression (unavailable)"),
+        new(RENAME_MESSAGE, "rename (uses the LSP request)"),
     ];
     private static readonly ExtensionHandler[] _workspaceHandlers =
     [
@@ -81,7 +83,9 @@ internal sealed partial class RoslynExtension(RoslynRpc rpc, ILogger logger)
         var described = await DispatchDocumentMessageAsync<ExtensionExpression>(
             EXPRESSION_MESSAGE,
             position,
+            LspParameters.Position(position.Position),
             disableOnFailure: false,
+            isOptional: false,
             cancellationToken
         );
         return described is ToolError error && error.IsRoslynCancellation
@@ -89,6 +93,30 @@ internal sealed partial class RoslynExtension(RoslynRpc rpc, ILogger logger)
                 "Roslyn cancelled the description of the expression. Retry the call."
             )
             : described;
+    }
+
+    /// <summary>
+    /// Completes the edit of textDocument/rename with the inactive code and a text that fits every framework.
+    /// </summary>
+    /// <param name="conflict">True when the edit of the LSP request has conflict markers.</param>
+    public Task<Result<ExtensionRename>> CompleteRenameAsync(
+        DocumentPosition position,
+        string newName,
+        bool conflict,
+        CancellationToken cancellationToken
+    )
+    {
+        var message = LspParameters.Position(position.Position);
+        message["newName"] = newName;
+        message["conflict"] = conflict;
+        return DispatchDocumentMessageAsync<ExtensionRename>(
+            RENAME_MESSAGE,
+            position,
+            message,
+            disableOnFailure: false,
+            isOptional: true,
+            cancellationToken
+        );
     }
 
     /// <summary>
@@ -157,7 +185,9 @@ internal sealed partial class RoslynExtension(RoslynRpc rpc, ILogger logger)
         var dispatched = await DispatchDocumentMessageAsync<T>(
             messageName,
             position,
+            LspParameters.Position(position.Position),
             disableOnFailure: true,
+            isOptional: false,
             cancellationToken
         );
         return dispatched is ToolError { Code: ErrorCodes.LSP } ? T.NotFound : dispatched;
@@ -169,7 +199,9 @@ internal sealed partial class RoslynExtension(RoslynRpc rpc, ILogger logger)
     private async Task<Result<T>> DispatchDocumentMessageAsync<T>(
         string messageName,
         DocumentPosition position,
+        JsonObject message,
         bool disableOnFailure,
+        bool isOptional,
         CancellationToken cancellationToken
     )
     {
@@ -182,12 +214,15 @@ internal sealed partial class RoslynExtension(RoslynRpc rpc, ILogger logger)
 
         var parameters = LspParameters.Document(position.Uri);
         parameters["messageName"] = messageName;
-        parameters["message"] = LspParameters.Position(position.Position).ToJsonString();
-        var dispatched = await rpc.RequestAsync<ExtensionDispatch>(
-            LspMethods.TEXT_DOCUMENT_DISPATCH_EXTENSION_MESSAGE,
-            parameters,
-            cancellationToken
-        );
+        parameters["message"] = message.ToJsonString();
+        const string METHOD = LspMethods.TEXT_DOCUMENT_DISPATCH_EXTENSION_MESSAGE;
+        var dispatched = isOptional
+            ? await rpc.RequestOptionalAsync<ExtensionDispatch>(
+                METHOD,
+                parameters,
+                cancellationToken
+            )
+            : await rpc.RequestAsync<ExtensionDispatch>(METHOD, parameters, cancellationToken);
         if (dispatched.IsError(out var error, out var result))
         {
             return error is { Code: ErrorCodes.LSP } && !error.IsRoslynCancellation

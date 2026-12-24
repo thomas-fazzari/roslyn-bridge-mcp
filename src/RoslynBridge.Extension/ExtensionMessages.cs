@@ -10,6 +10,33 @@ internal sealed record PositionRequest(
     [property: JsonPropertyName("character")] int Character
 );
 
+internal sealed record RenameRequest(
+    [property: JsonPropertyName("line")] int Line,
+    [property: JsonPropertyName("character")] int Character,
+    [property: JsonPropertyName("newName")] string NewName,
+    [property: JsonPropertyName("conflict")] bool Conflict
+);
+
+internal sealed record RenameResponse(
+    [property: JsonPropertyName("found")] bool Found,
+    [property: JsonPropertyName("files")] IReadOnlyList<RenamedFile>? Files,
+    [property: JsonPropertyName("unbound")] IReadOnlyList<LspLocation> Unbound,
+    [property: JsonPropertyName("conflicts")] IReadOnlyList<LspLocation> Conflicts
+)
+{
+    public static RenameResponse NotFound { get; } = new(Found: false, null, [], []);
+}
+
+internal sealed record RenamedFile(
+    [property: JsonPropertyName("uri")] string Uri,
+    [property: JsonPropertyName("edits")] IReadOnlyList<RenameEdit> Edits
+);
+
+internal sealed record RenameEdit(
+    [property: JsonPropertyName("range")] LspRange Range,
+    [property: JsonPropertyName("newText")] string NewText
+);
+
 /// <param name="Found">False when the caller must ask textDocument/references instead.</param>
 /// <param name="Locations">Workspace references, in the shape of LSP locations.</param>
 /// <param name="Written">The locations that documentHighlight marks as writes.</param>

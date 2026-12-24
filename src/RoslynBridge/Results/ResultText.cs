@@ -219,6 +219,12 @@ internal static class ResultText
             budget
         );
 
+    internal static void AppendWarnings(
+        StringBuilder text,
+        IReadOnlyList<string> warnings,
+        int budget
+    ) => AppendCounted(text, [.. warnings.Select(line => line + '\n')], "warnings", budget);
+
     internal static string? Location(SymbolItem symbol)
     {
         var position = symbol.Position is { } first ? Position(first) : null;

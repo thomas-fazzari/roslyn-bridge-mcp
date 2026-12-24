@@ -8,6 +8,9 @@ The `edit` tool returns an edit preview whose first line is its proposal ID. App
 
 For `rename`, a `newName` that Roslyn rejects, such as a name with a dot, returns the error `invalid_request`.
 
+A rename includes the uses in inactive `#if` branches, as described in [Inactive and generated code](navigation.md#inactive-and-generated-code).
+When the target frameworks of a file need different texts, the bridge writes one that keeps the same declaration in each of them, such as `this.count` where only one framework has a local named `count`. When no such text exists, the rename returns `invalid_request` and writes nothing.
+
 ## Code actions
 
 Request the listing with `action=code_actions`, then send its proposal ID and zero-based `actionIndex` to resolve a preview.
@@ -35,12 +38,22 @@ change src/Calculator.cs
 ```
 
 Excerpts keep some unchanged context. A `preview truncated:` line marks changes that exceed the comparison or display limits.
-The preview response is limited to 32 000 characters. A `truncated:` line marks omitted files.
+The preview response is limited to 32 000 characters. A `truncated:` line marks omitted files or warnings.
 These limits apply to the preview only. Applying writes the whole edit.
 
 Proposals expire after five minutes. A reload or a Roslyn restart discards them. A proposal becomes stale when a file it edits changes, or when a project, props, solution or editorconfig file changes.
 On `stale_edit`, request a new preview. Changes to other source files keep the proposal valid.
 After an applied file creation or rename, the bridge waits for Roslyn to attach the new file to its project, and reloads Roslyn only if that takes too long.
+
+## Uses left out
+
+A preview and a receipt name the places in inactive `#if` branches that hold the old name but bind to nothing there. Read each place and edit it by hand if it is a use. The positions are those before the edit.
+
+```text
+not updated in inactive code: src/Legacy.cs 12:9
+```
+
+An edit that would write conflict markers returns `invalid_request`.
 
 ## Receipts
 

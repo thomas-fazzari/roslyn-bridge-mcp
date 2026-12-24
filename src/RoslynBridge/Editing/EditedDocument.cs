@@ -67,6 +67,13 @@ internal sealed class EditedDocument(WorkspaceFilePath path, byte[]? original)
         if (TextEdits.Apply(source, edits).IsError(out var editError, out var edited))
             return editError;
 
+        if (edited.HasMoreConflictMarkers(source))
+        {
+            return ToolError.InvalidRequest(
+                $"The target frameworks of {Path.RelativePath} need different texts for this edit. Edit the file by hand."
+            );
+        }
+
         var length = encoding.GetByteCount(edited);
         if (length + preamble > WorkspaceEditService.MAXIMUM_FILE_BYTES)
         {
