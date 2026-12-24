@@ -18,13 +18,13 @@ internal sealed class DiagnosticsTool(
     public static string Name => "diagnostics";
 
     public static string Description =>
-        "Report C# compiler and analyzer diagnostics for saved files, with one-based positions.";
+        "Report C# compiler and analyzer diagnostics for saved files without a build, with one-based positions. Applying an edit already reports them for the files it changes.";
 
     public static bool ReadOnly => true;
 
     public Task<CallToolResult> DiagnosticsAsync(
         [Description(
-            "Workspace-relative file path or glob. Braces list several, as in src/{A,B}.cs. Omitting it scans every C# file in the workspace."
+            "Workspace-relative file path or glob. Braces list several, as in src/{A,B}.cs. Without it, the call analyzes every C# file in the workspace."
         )]
             string? file = null,
         [Description(

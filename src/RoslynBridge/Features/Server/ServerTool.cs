@@ -23,7 +23,7 @@ internal sealed class ServerTool(
     public static string Name => "lsp";
 
     public static string Description =>
-        "Inspect or reload the Roslyn session, or send a raw LSP request. Raw requests use zero-based LSP positions. Unknown methods and workspace/executeCommand require apply=true because they may write files.";
+        "Inspect or reload the Roslyn session, or send a raw LSP request. Reload when results stay stale after an external change. Raw requests use zero-based LSP positions. Unknown methods and workspace/executeCommand require apply=true because they may write files.";
 
     public static bool ReadOnly => false;
 
