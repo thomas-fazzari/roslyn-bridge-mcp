@@ -1,8 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Thomas Fazzari
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-using RoslynBridge.Editing;
-
 namespace RoslynBridge.Workspace;
 
 /// <summary>
@@ -10,7 +8,7 @@ namespace RoslynBridge.Workspace;
 /// </summary>
 internal sealed class FileLines(string source)
 {
-    private readonly List<LineSpan> _lines = TextEdits.GetLines(source);
+    private readonly List<LineSpan> _lines = TextLines.GetLines(source);
 
     public int Count => _lines.Count;
 

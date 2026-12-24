@@ -4,13 +4,12 @@
 using System.ComponentModel;
 using System.ComponentModel.DataAnnotations;
 using ModelContextProtocol.Protocol;
-using RoslynBridge.Common;
+using RoslynBridge.Contracts;
 using RoslynBridge.Features.Edit.CodeActions;
 using RoslynBridge.Features.Edit.Proposals;
 using RoslynBridge.Features.Edit.Rename;
 using RoslynBridge.Features.Edit.RenameFile;
-using RoslynBridge.Requests;
-using RoslynBridge.Results;
+using RoslynBridge.Pipeline;
 
 namespace RoslynBridge.Features.Edit;
 

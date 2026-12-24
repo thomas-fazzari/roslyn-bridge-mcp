@@ -2,12 +2,12 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 using Microsoft.Extensions.DependencyInjection;
-using RoslynBridge.Common;
+using RoslynBridge.Contracts;
 using RoslynBridge.Features.Server.Capabilities;
 using RoslynBridge.Features.Server.Raw;
 using RoslynBridge.Features.Server.Reload;
 using RoslynBridge.Features.Server.Status;
-using RoslynBridge.Results;
+using RoslynBridge.Pipeline;
 
 namespace RoslynBridge.Features.Server;
 

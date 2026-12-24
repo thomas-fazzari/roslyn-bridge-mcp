@@ -3,7 +3,8 @@
 
 using ModelContextProtocol.Client;
 using ModelContextProtocol.Protocol;
-using RoslynBridge.Common;
+using RoslynBridge.Contracts;
+using RoslynBridge.Pipeline;
 using RoslynBridge.Settings;
 using RoslynBridge.Tests.Assertions;
 using static RoslynBridge.Tests.Unit.TestHelpers;

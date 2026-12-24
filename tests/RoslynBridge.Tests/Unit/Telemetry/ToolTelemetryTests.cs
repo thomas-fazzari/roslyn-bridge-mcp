@@ -7,7 +7,6 @@ using RoslynBridge.Lsp;
 using RoslynBridge.Lsp.Protocol;
 using RoslynBridge.Telemetry;
 using RoslynBridge.Tests.Assertions;
-using RoslynBridge.Tests.Unit.Tools;
 using StreamJsonRpc;
 using static RoslynBridge.Tests.Unit.TestHelpers;
 

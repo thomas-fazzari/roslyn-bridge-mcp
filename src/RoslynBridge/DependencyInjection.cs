@@ -3,11 +3,10 @@
 
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
-using RoslynBridge.Changes;
-using RoslynBridge.Common;
-using RoslynBridge.Editing;
+using RoslynBridge.Edits;
 using RoslynBridge.Features;
 using RoslynBridge.Lsp;
+using RoslynBridge.Pipeline;
 using RoslynBridge.Settings;
 using RoslynBridge.Symbols;
 using RoslynBridge.Telemetry;

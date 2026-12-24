@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 using System.Collections.ObjectModel;
-using RoslynBridge.Requests;
+using RoslynBridge.Contracts;
 
 namespace RoslynBridge.Features.BulkNavigate;
 

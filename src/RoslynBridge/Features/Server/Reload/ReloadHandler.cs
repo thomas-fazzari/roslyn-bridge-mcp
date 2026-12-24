@@ -1,9 +1,9 @@
 // SPDX-FileCopyrightText: 2026 Thomas Fazzari
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-using RoslynBridge.Common;
 using RoslynBridge.Features.Server.Status;
 using RoslynBridge.Lsp;
+using RoslynBridge.Pipeline;
 using RoslynBridge.Settings;
 
 namespace RoslynBridge.Features.Server.Reload;

@@ -3,6 +3,7 @@
 
 using System.Text.RegularExpressions;
 using ModelContextProtocol.Protocol;
+using RoslynBridge.Contracts;
 using static RoslynBridge.Tests.Assertions.ResultLines;
 using static RoslynBridge.Tests.Unit.TestHelpers;
 

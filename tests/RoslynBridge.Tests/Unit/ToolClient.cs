@@ -4,6 +4,7 @@
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using ModelContextProtocol.Protocol;
+using RoslynBridge.Contracts;
 using RoslynBridge.Features.BulkNavigate;
 using RoslynBridge.Features.Diagnostics;
 using RoslynBridge.Features.Edit;

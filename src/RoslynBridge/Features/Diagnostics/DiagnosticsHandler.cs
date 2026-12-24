@@ -1,8 +1,8 @@
 // SPDX-FileCopyrightText: 2026 Thomas Fazzari
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-using RoslynBridge.Common;
-using RoslynBridge.Results;
+using RoslynBridge.Contracts;
+using RoslynBridge.Pipeline;
 using RoslynBridge.Settings;
 using RoslynBridge.Workspace;
 
