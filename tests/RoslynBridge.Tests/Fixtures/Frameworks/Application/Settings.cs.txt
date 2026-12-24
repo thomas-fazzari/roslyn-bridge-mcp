@@ -1,0 +1,39 @@
+#if NET11_0_OR_GREATER
+using Source = Sample.Application.Primary;
+#else
+using Source = Sample.Application.Backup;
+#endif
+
+namespace Sample.Application;
+
+public enum Tone
+{
+    Warm,
+    Cold,
+}
+
+public static class Primary
+{
+    public static int Load() => 1;
+}
+
+public static class Backup
+{
+    public static int Load() => 2;
+}
+
+public static class Settings
+{
+#if DEBUG
+    private static string Address() => "debug";
+#endif
+#if RELEASE
+    private static string Address() => "release";
+#endif
+
+    public static string Show() => Address();
+
+    public static int Start() => Source.Load();
+
+    public static object Anonymous() => new { Size = 1 };
+}

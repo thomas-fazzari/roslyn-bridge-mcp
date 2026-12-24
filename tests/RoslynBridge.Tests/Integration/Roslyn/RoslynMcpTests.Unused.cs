@@ -101,15 +101,7 @@ public sealed partial class RoslynMcpTests
         );
 
         // A DebuggerDisplay format names Inner, Label and both Count overloads, an interop layout holds
-        // Magic and Length, and enum members are out of the check. Only Dump, used in inactive code, is left.
-        unused
-            .Should()
-            .Be(
-                $"""
-                {KEPT_TEST_FILE}:33:26 method Sample.Application.Tracing.Dump()
-                1 file checked, 1 unused symbol
-                reflection or code outside the workspace may still use a public symbol
-                """
-            );
+        // Magic and Length, enum members are out of the check, and inactive code uses Dump
+        unused.Should().Be("1 file checked, no unused symbols");
     }
 }

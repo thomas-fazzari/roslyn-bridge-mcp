@@ -13,7 +13,13 @@ namespace RoslynBridge.Extension;
 internal sealed class ReferencesHandler
     : IExtensionDocumentMessageHandler<PositionRequest, ReferencesResponse>
 {
-    private static readonly ReferencesResponse _notFound = new(Found: false, [], [], Generated: 0);
+    private static readonly ReferencesResponse _notFound = new(
+        Found: false,
+        [],
+        [],
+        Generated: 0,
+        []
+    );
 
     private readonly MethodInfo _featureOptions;
     private readonly MethodInfo _findReferences;
@@ -69,11 +75,16 @@ internal sealed class ReferencesHandler
         if (symbol is null)
             return _notFound;
 
-        var referenced = await FindReferencesAsync(
-            symbol,
-            document.Project.Solution,
-            cancellationToken
-        );
+        var solution = document.Project.Solution;
+        var referenced = await FindReferencesAsync(symbol, solution, cancellationToken);
+        var inactive = await InactiveUses.FindAsync(symbol, solution, cancellationToken);
+        foreach (var (variant, same) in inactive.Variants)
+        {
+            referenced = referenced.AddRange(
+                await FindReferencesAsync(same, variant.Solution, cancellationToken)
+            );
+        }
+
         var seen = new HashSet<SourceSite>();
         var locations = new List<LspLocation>();
         var written = new List<LspLocation>();
@@ -108,7 +119,7 @@ internal sealed class ReferencesHandler
                 written.Add(found);
         }
 
-        return new ReferencesResponse(Found: true, locations, written, generated);
+        return new ReferencesResponse(Found: true, locations, written, generated, inactive.Unbound);
     }
 
     private Task<ImmutableArray<ReferencedSymbol>> FindReferencesAsync(

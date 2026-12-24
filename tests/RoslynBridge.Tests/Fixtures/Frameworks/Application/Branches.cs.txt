@@ -1,0 +1,31 @@
+namespace Sample.Application;
+
+public static class Branches
+{
+    private static int _level;
+
+    public static int Shared(int value) => value;
+
+#if DEBUG
+    public static int Debug() => Shared(1);
+#else
+    public static int Release() => Shared(2);
+#endif
+
+#if NET11_0_OR_GREATER
+    public static int Modern() => Shared(3);
+#else
+    public static int Old() => Shared(4);
+#endif
+
+#if NEVER
+    // Shared in a comment
+    public static void Reset() => _level = Helper();
+
+    public static int Unknown(Missing missing) => missing.Shared();
+#endif
+
+    public static int Level() => _level;
+
+    private static int Helper() => 5;
+}

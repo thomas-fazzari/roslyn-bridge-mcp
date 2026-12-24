@@ -89,14 +89,7 @@ internal sealed record EditReceipt(bool Applied, IReadOnlyList<FileOperation> Op
             .Append(Count(Operations.Count, "operation", "operations"))
             .Append(Synchronized ? ", Roslyn synchronized\n" : ", Roslyn not synchronized\n");
 
-        var shown = AppendWithin(text, Operations.Select(OperationLine), budget);
-        if (shown < Operations.Count)
-        {
-            text.Append(
-                CultureInfo.InvariantCulture,
-                $"truncated: {Operations.Count - shown} more operations not shown\n"
-            );
-        }
+        AppendCounted(text, [.. Operations.Select(OperationLine)], "operations", budget);
 
         if (Command is { } command)
         {

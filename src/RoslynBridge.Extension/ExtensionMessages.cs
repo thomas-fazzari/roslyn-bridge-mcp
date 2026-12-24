@@ -18,14 +18,17 @@ internal sealed record ReferencesResponse(
     [property: JsonPropertyName("found")] bool Found,
     [property: JsonPropertyName("locations")] IReadOnlyList<LspLocation> Locations,
     [property: JsonPropertyName("written")] IReadOnlyList<LspLocation> Written,
-    [property: JsonPropertyName("generated")] int Generated
+    [property: JsonPropertyName("generated")] int Generated,
+    [property: JsonPropertyName("unbound")] IReadOnlyList<LspLocation> Unbound
 );
 
 /// <param name="Found">False when the caller must ask callHierarchy/incomingCalls instead.</param>
 /// <param name="Calls">Workspace callers, in the shape of LSP incoming calls.</param>
 internal sealed record CallersResponse(
     [property: JsonPropertyName("found")] bool Found,
-    [property: JsonPropertyName("calls")] IReadOnlyList<IncomingCall> Calls
+    [property: JsonPropertyName("calls")] IReadOnlyList<IncomingCall> Calls,
+    [property: JsonPropertyName("generated")] int Generated,
+    [property: JsonPropertyName("unbound")] IReadOnlyList<LspLocation> Unbound
 );
 
 /// <param name="Through">The base or interface member the calls go through, null for direct calls.</param>

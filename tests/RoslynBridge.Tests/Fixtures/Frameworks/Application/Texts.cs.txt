@@ -1,0 +1,6 @@
+namespace Sample.Application;
+
+public static class Texts
+{
+    public static string Prefix() => "hello";
+}

@@ -63,6 +63,33 @@ When the Roslyn extension gives no answer, a last line says that compiler-insert
 | `bulk_navigate`                | Runs its queries concurrently. Each takes the `action`, `symbol`, `file`, `line`, `character` and `inherited` of `navigate`, and `context`, `limit` and `offset` apply to every query. |
 | A failed `bulk_navigate` query | Shows its error line in its own section, and the others still run. If the call times out, finished sections stay and the rest report `timeout`.                                        |
 
+## Inactive and generated code
+
+An `#if` branch that no loaded target framework compiles is inactive, such as the `#else` of `#if DEBUG`.
+`references`, `reads`, `writes`, `callers`, `impact` and [unused code](symbols.md) also search these branches. The bridge compiles the files whose inactive code holds the name again, with the preprocessor symbols that activate the branch.
+
+Some occurrences bind to no declaration, for example because the branch needs a package that the project does not reference. A final line lists them, and none of them is a certain use:
+
+```text
+src/Report.cs 5:38 8:40
+unresolved in inactive code: src/Legacy.cs 12:9
+```
+
+Uses in source-generated code are counted once per target framework, without positions. A symbol that only generated code calls gets this line instead of `no callers`:
+
+```text
+generated code: 2 more omitted. Use lsp request to list them.
+```
+
+Limits:
+
+- At most 8 combinations of preprocessor symbols are compiled per symbol. The occurrences in the other branches are unresolved.
+- A use that does not write the name is not found, such as an operator or `new()` with a type taken from its target.
+- Razor files, comments and strings are not searched.
+- `implementation`, `callees`, `supertypes` and `subtypes` leave out inactive code.
+- A caller declared in an inactive branch has a name that `navigate` does not find. Read it at its position.
+- When the Roslyn extension gives no answer, inactive code is not searched.
+
 ## Expression facts
 
 `navigate` with `expression` tells what the compiler knows about the expression or the declared name at a position.

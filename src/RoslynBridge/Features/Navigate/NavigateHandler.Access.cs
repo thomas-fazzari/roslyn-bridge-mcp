@@ -41,7 +41,8 @@ internal sealed partial class NavigateHandler
                     {
                         Generated = references.Generated,
                     },
-                    [.. written.Positions]
+                    [.. written.Positions],
+                    references.Unbound.InactiveFiles(paths)
                 );
         }
 
@@ -55,7 +56,11 @@ internal sealed partial class NavigateHandler
             return requestError;
 
         var located = result.FindLocations(paths, skipGenerated: true);
-        return located.Map(locations => new FoundReferences(locations, Written: null));
+        return located.Map(locations => new FoundReferences(
+            locations,
+            Written: null,
+            Unresolved: []
+        ));
     }
 
     private async Task<Result<ToolResult>> AccessAsync(
@@ -87,7 +92,11 @@ internal sealed partial class NavigateHandler
         {
             Positions = [.. found.Locations.Positions.Where(accessed.Contains)],
         };
-        var locations = matching.Page(request.Page) with { Access = request.Action };
+        var locations = matching.Page(request.Page) with
+        {
+            Access = request.Action,
+            Unresolved = found.Unresolved,
+        };
         return request.Context ? locations.WithSourceLines() : locations;
     }
 
@@ -172,6 +181,7 @@ internal sealed partial class NavigateHandler
     /// <param name="Written">The written references, or null when documentHighlight must tell them apart.</param>
     private sealed record FoundReferences(
         FoundLocations Locations,
-        HashSet<SourceLocation>? Written
+        HashSet<SourceLocation>? Written,
+        IReadOnlyList<string> Unresolved
     );
 }

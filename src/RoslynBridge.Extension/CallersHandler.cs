@@ -19,7 +19,7 @@ namespace RoslynBridge.Extension;
 internal sealed class CallersHandler
     : IExtensionDocumentMessageHandler<PositionRequest, CallersResponse>
 {
-    private static readonly CallersResponse _notFound = new(Found: false, []);
+    private static readonly CallersResponse _notFound = new(Found: false, [], Generated: 0, []);
 
     public async Task<CallersResponse> ExecuteAsync(
         PositionRequest message,
@@ -31,35 +31,24 @@ internal sealed class CallersHandler
         if (target is not (var symbol, var solution))
             return _notFound;
 
-        var callers = await SymbolFinder.FindCallersAsync(symbol, solution, cancellationToken);
         // Each target framework of a project has its own tree and calling symbol for the same file
         var seen = new HashSet<SourceSite>();
         var found = new Callers();
-        // Direct callers come first, so a call site listed under several members stays direct
-        foreach (var caller in callers)
-        {
-            var locations = caller.IsDirect
-                ? caller.Locations
-                : await ReachingAsync(
-                    caller.Locations,
-                    symbol.ContainingType,
-                    solution,
-                    cancellationToken
-                );
-            found.Add(
-                caller.CallingSymbol,
-                caller.IsDirect ? null : caller.CalledSymbol.MemberName,
-                Unseen(locations, solution, seen, cancellationToken)
-            );
-        }
-
+        await AddCallersAsync(symbol, solution, seen, found, cancellationToken);
         foreach (var call in await ImplicitCallers.FindAsync(symbol, solution, cancellationToken))
         {
             found.Add(
                 call.Caller,
                 through: null,
-                Unseen([call.Site], solution, seen, cancellationToken)
+                Unseen([call.Site], solution, seen, cancellationToken),
+                solution
             );
+        }
+
+        var inactive = await InactiveUses.FindAsync(symbol, solution, cancellationToken);
+        foreach (var (variant, same) in inactive.Variants)
+        {
+            await AddCallersAsync(same, variant.Solution, seen, found, cancellationToken);
         }
 
         var calls = new List<IncomingCall>();
@@ -71,7 +60,7 @@ internal sealed class CallersHandler
                 await CallItems.CreateAsync(
                     declared,
                     declared,
-                    solution,
+                    caller.Solution,
                     sites[0].SourceTree,
                     cancellationToken
                 )
@@ -86,7 +75,42 @@ internal sealed class CallersHandler
             );
         }
 
-        return new CallersResponse(Found: true, calls);
+        return new CallersResponse(Found: true, calls, found.Generated, inactive.Unbound);
+    }
+
+    private static async Task AddCallersAsync(
+        ISymbol symbol,
+        Solution solution,
+        HashSet<SourceSite> seen,
+        Callers found,
+        CancellationToken cancellationToken
+    )
+    {
+        var callers = await SymbolFinder.FindCallersAsync(symbol, solution, cancellationToken);
+        // Direct callers come first, so a call site listed under several members stays direct
+        foreach (var caller in callers)
+        {
+            var locations = caller.IsDirect
+                ? caller.Locations
+                : await ReachingAsync(
+                    caller.Locations,
+                    symbol.ContainingType,
+                    solution,
+                    cancellationToken
+                );
+            found.Generated += locations.Count(location =>
+                location.IsVisibleSourceLocation(cancellationToken)
+                && solution.GetDocument(location.SourceTree)
+                    is SourceGeneratedDocument { IsRazor: false, FilePath: { } path }
+                && seen.Add(new SourceSite(path, location.SourceSpan))
+            );
+            found.Add(
+                caller.CallingSymbol,
+                caller.IsDirect ? null : caller.CalledSymbol.MemberName,
+                Unseen(locations, solution, seen, cancellationToken),
+                solution
+            );
+        }
     }
 
     private static List<Location> Unseen(
@@ -191,7 +215,12 @@ internal sealed class CallersHandler
         return null;
     }
 
-    private sealed record Caller(ISymbol Symbol, string? Through, List<Location> Sites);
+    private sealed record Caller(
+        ISymbol Symbol,
+        string? Through,
+        List<Location> Sites,
+        Solution Solution
+    );
 
     private readonly record struct CallerKey(DeclarationKey? Declaration, string? Through);
 
@@ -203,7 +232,9 @@ internal sealed class CallersHandler
 
         public IReadOnlyList<Caller> InOrder => _inOrder;
 
-        public void Add(ISymbol symbol, string? through, List<Location> sites)
+        public int Generated { get; set; }
+
+        public void Add(ISymbol symbol, string? through, List<Location> sites, Solution solution)
         {
             if (sites.Count == 0)
                 return;
@@ -215,7 +246,7 @@ internal sealed class CallersHandler
                 return;
             }
 
-            var caller = new Caller(symbol, through, sites);
+            var caller = new Caller(symbol, through, sites, solution);
             _byKey.Add(key, caller);
             _inOrder.Add(caller);
         }

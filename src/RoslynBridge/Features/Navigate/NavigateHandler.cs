@@ -100,7 +100,7 @@ internal sealed partial class NavigateHandler(
         if (request.IsAccess)
             return await AccessAsync(request, found, cancellationToken);
 
-        var references = found.Locations.Page(request.Page);
+        var references = found.Locations.Page(request.Page) with { Unresolved = found.Unresolved };
         return request.Context ? references.WithSourceLines() : references;
     }
 
@@ -162,6 +162,8 @@ internal sealed partial class NavigateHandler(
             Items = items,
             Accesses = hierarchy.Accesses,
             External = calls.External,
+            Generated = calls.Generated,
+            Unresolved = calls.Unbound.InactiveFiles(paths),
             Hierarchy = hierarchy.Prepared ? request.Action : null,
             CompilerCallsMissing = hierarchy.CompilerCallsMissing,
         };

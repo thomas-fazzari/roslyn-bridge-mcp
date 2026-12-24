@@ -99,7 +99,12 @@ internal sealed record Locations(
     LspAction? Access = null
 ) : ToolResult
 {
-    public override bool IsEmpty => Total == 0 && Generated == 0;
+    /// <summary>
+    /// The places in inactive code that hold the name, but where Roslyn finds no symbol.
+    /// </summary>
+    public IReadOnlyList<string> Unresolved { get; init; } = [];
+
+    public override bool IsEmpty => this is { Total: 0, Generated: 0, Unresolved: [] };
 
     internal override void Write(StringBuilder text, int budget)
     {
@@ -121,13 +126,8 @@ internal sealed record Locations(
         else
             AppendPageEnd(text, Total, Files.Count == 0, NextOffset, "locations");
 
-        if (Generated > 0)
-        {
-            text.Append(
-                CultureInfo.InvariantCulture,
-                $"generated code: {Generated} more omitted. Use lsp request to list them.\n"
-            );
-        }
+        AppendGenerated(text, Generated);
+        AppendUnresolved(text, Unresolved, budget);
     }
 }
 
@@ -145,8 +145,20 @@ internal sealed record RelatedSymbols(
     bool CompilerCallsMissing = false
 ) : ToolResult
 {
+    public int Generated { get; init; }
+
+    public IReadOnlyList<string> Unresolved { get; init; } = [];
+
     public override bool IsEmpty =>
-        Total == 0 && Accesses == 0 && External == 0 && !CompilerCallsMissing;
+        this
+            is {
+                Total: 0,
+                Accesses: 0,
+                External: 0,
+                Generated: 0,
+                Unresolved: [],
+                CompilerCallsMissing: false,
+            };
 
     internal override void Write(StringBuilder text, int budget)
     {
@@ -155,9 +167,9 @@ internal sealed record RelatedSymbols(
             AppendSymbolTree(text, symbol, indent: string.Empty);
         }
 
-        if (this is { Total: 0, Hierarchy: { } hierarchy })
+        if (this is { Total: 0, Generated: 0, Unresolved: [], Hierarchy: { } hierarchy })
             AppendNoRelated(text, hierarchy);
-        else
+        else if (this is not { Total: 0, Hierarchy: not null })
             AppendPageEnd(text, Total, Items.Count == 0, NextOffset, "symbols");
 
         if (Accesses > 0)
@@ -176,6 +188,8 @@ internal sealed record RelatedSymbols(
             );
         }
 
+        AppendGenerated(text, Generated);
+        AppendUnresolved(text, Unresolved, budget);
         if (this is { CompilerCallsMissing: true, Hierarchy: { } action })
             AppendCompilerCallsMissing(text, action);
     }

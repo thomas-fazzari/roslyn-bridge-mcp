@@ -196,6 +196,29 @@ internal static class ResultText
         text.Append(". Raise limit or narrow the query.\n");
     }
 
+    internal static void AppendGenerated(StringBuilder text, int count)
+    {
+        if (count > 0)
+        {
+            text.Append(
+                CultureInfo.InvariantCulture,
+                $"generated code: {count} more omitted. Use lsp request to list them.\n"
+            );
+        }
+    }
+
+    internal static void AppendUnresolved(
+        StringBuilder text,
+        IReadOnlyList<string> files,
+        int budget
+    ) =>
+        AppendCounted(
+            text,
+            [.. files.Select(file => $"unresolved in inactive code: {file}\n")],
+            "unresolved files",
+            budget
+        );
+
     internal static string? Location(SymbolItem symbol)
     {
         var position = symbol.Position is { } first ? Position(first) : null;
@@ -219,6 +242,26 @@ internal static class ResultText
     internal static string OneLine(string text) => text.ReplaceLineEndings(" ").Trim();
 
     internal static string Finish(StringBuilder text) => text.ToString().TrimEnd('\n');
+
+    /// <summary>
+    /// Appends the lines that fit <paramref name="budget"/>, then the number of the others.
+    /// </summary>
+    internal static void AppendCounted(
+        StringBuilder text,
+        IReadOnlyCollection<string> lines,
+        string kind,
+        int budget
+    )
+    {
+        var shown = AppendWithin(text, lines, budget);
+        if (shown < lines.Count)
+        {
+            text.Append(
+                CultureInfo.InvariantCulture,
+                $"truncated: {lines.Count - shown} more {kind} not shown\n"
+            );
+        }
+    }
 
     /// <summary>
     /// Appends the blocks that fit <paramref name="budget"/> and returns how many it appended.
