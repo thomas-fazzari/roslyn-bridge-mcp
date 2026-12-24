@@ -89,6 +89,22 @@ internal sealed record RenamedFile(
     [property: JsonRequired] TextEdit[] Edits
 );
 
+internal sealed record EditCheck(
+    [property: JsonRequired] BrokenCode[] Broken,
+    [property: JsonRequired] LspLocation[] Unbound
+);
+
+/// <param name="Path">The path of a source file, or the name of a generated one.</param>
+/// <param name="Origin">The preprocessor symbols that compile the inactive code, <c>generated</c> for generated code,
+/// <c>source</c> for a use of generated code, or <c>framework</c> and the target framework.</param>
+internal sealed record BrokenCode(
+    [property: JsonRequired] string Path,
+    [property: JsonRequired] string Origin,
+    [property: JsonRequired] LspPosition Position,
+    [property: JsonRequired] string Code,
+    [property: JsonRequired] string Message
+);
+
 /// <param name="Found">False when the position has no expression and declares no name. The caller has no fallback.</param>
 /// <param name="Text">The expression, or the declared name.</param>
 /// <param name="Kind">The syntax kind of the expression, or of the declaration.</param>

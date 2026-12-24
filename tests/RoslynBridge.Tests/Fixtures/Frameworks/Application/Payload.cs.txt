@@ -1,0 +1,11 @@
+using System.Text.Json.Serialization;
+
+namespace Sample.Application;
+
+public sealed class Payload
+{
+    public int Amount { get; set; }
+}
+
+[JsonSerializable(typeof(Payload))]
+public sealed partial class PayloadContext : JsonSerializerContext { }

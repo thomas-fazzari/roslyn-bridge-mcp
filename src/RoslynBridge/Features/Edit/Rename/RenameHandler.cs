@@ -69,7 +69,7 @@ internal sealed class RenameHandler(
             edit.HasConflictMarkers,
             cancellationToken
         );
-        // Without the extension, the edit of the LSP request stays usable
+        // The check of the edit then warns about what it breaks
         if (completing.IsError(out var error, out var completion))
         {
             return error.IsInfrastructureFailure ? (edit, Array.Empty<LspLocation>()) : error;

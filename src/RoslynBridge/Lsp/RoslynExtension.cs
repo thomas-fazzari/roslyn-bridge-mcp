@@ -16,6 +16,7 @@ internal sealed partial class RoslynExtension(RoslynRpc rpc, ILogger logger)
     internal const string CALLEES_MESSAGE = "RoslynBridge.Extension.CalleesHandler";
     internal const string EXPRESSION_MESSAGE = "RoslynBridge.Extension.ExpressionHandler";
     internal const string RENAME_MESSAGE = "RoslynBridge.Extension.RenameHandler";
+    internal const string CHECK_EDIT_MESSAGE = "RoslynBridge.Extension.CheckEditHandler";
     internal const string UNUSED_MESSAGE = "RoslynBridge.Extension.UnusedHandler";
 
     private static readonly string _extensionPath = Path.Combine(
@@ -35,13 +36,14 @@ internal sealed partial class RoslynExtension(RoslynRpc rpc, ILogger logger)
     private static readonly ExtensionHandler[] _workspaceHandlers =
     [
         new(UNUSED_MESSAGE, "unused (unavailable)"),
+        new(CHECK_EDIT_MESSAGE, "the check of inactive and generated code (unavailable)"),
     ];
 
     // A failing handler leaves the others active, and bulk_navigate dispatches concurrently
     private readonly ConcurrentDictionary<string, byte> _activeDocumentMessages = new(
         StringComparer.Ordinal
     );
-    private bool _workspaceHandlersActive;
+    private readonly HashSet<string> _activeWorkspaceMessages = [with(StringComparer.Ordinal)];
 
     /// <summary>
     /// Finds references inside Roslyn, without the batching delay of textDocument/references.
@@ -128,7 +130,7 @@ internal sealed partial class RoslynExtension(RoslynRpc rpc, ILogger logger)
         CancellationToken cancellationToken
     )
     {
-        if (!_workspaceHandlersActive)
+        if (!_activeWorkspaceMessages.Contains(UNUSED_MESSAGE))
         {
             return ToolError.InvalidLspData(
                 "Listing unused symbols needs the Roslyn extension, which is unavailable in this session."
@@ -172,6 +174,45 @@ internal sealed partial class RoslynExtension(RoslynRpc rpc, ILogger logger)
         return report.Symbols.SelectMany(entry => entry.Via).Any(user => user < 0 || user >= count)
             ? ToolError.InvalidLspData("Roslyn returned an unused symbol index out of range.")
             : report;
+    }
+
+    /// <summary>
+    /// Finds the errors that an edit adds to inactive and generated code.
+    /// </summary>
+    public async Task<Result<EditCheck>> CheckEditAsync(
+        IReadOnlyList<EditedFile> files,
+        CancellationToken cancellationToken
+    )
+    {
+        if (!_activeWorkspaceMessages.Contains(CHECK_EDIT_MESSAGE))
+        {
+            return ToolError.InvalidLspData(
+                "Checking an edit needs the Roslyn extension, which is unavailable in this session."
+            );
+        }
+
+        var message = new JsonObject
+        {
+            ["files"] = new JsonArray([
+                .. files.Select(file => new JsonObject
+                {
+                    ["path"] = file.Path.FullPath,
+                    ["text"] = file.Text,
+                }),
+            ]),
+        };
+        var dispatched = await rpc.RequestOptionalAsync<ExtensionDispatch>(
+            LspMethods.WORKSPACE_DISPATCH_EXTENSION_MESSAGE,
+            new JsonObject
+            {
+                ["messageName"] = CHECK_EDIT_MESSAGE,
+                ["message"] = message.ToJsonString(),
+            },
+            cancellationToken
+        );
+        return dispatched
+            .Bind(ExtensionDispatch.ReadAnswer)
+            .Bind(answer => LspJson.Parse<EditCheck>(answer));
     }
 
     // A failed or cancelled dispatch answers not found, which sends the caller to the LSP request
@@ -275,7 +316,9 @@ internal sealed partial class RoslynExtension(RoslynRpc rpc, ILogger logger)
             activation.WorkspaceMessageHandlers,
             _workspaceHandlers
         );
-        _workspaceHandlersActive = unregisteredWorkspace.Count == 0;
+        _activeWorkspaceMessages.UnionWith(
+            _workspaceHandlers.Except(unregisteredWorkspace).Select(handler => handler.Message)
+        );
         List<ExtensionHandler> unregistered = [.. unregisteredDocuments, .. unregisteredWorkspace];
         if (unregistered.Count > 0)
         {

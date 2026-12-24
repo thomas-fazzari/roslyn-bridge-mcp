@@ -1,0 +1,6 @@
+namespace Sample.Application;
+
+public static class PayloadUse
+{
+    public static object Info() => PayloadContext.Default.Payload;
+}

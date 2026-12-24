@@ -25,7 +25,7 @@ internal sealed class EditTool(
     public static string Name => "edit";
 
     public static string Description =>
-        "Preview and apply C# renames, file renames, fixes and refactorings. Without apply=true, a call writes nothing and returns a preview or a listing of actions, with a proposalId. To apply it, send the same action, that proposalId and apply=true, with an actionIndex if it came from a listing. Positions are one-based.";
+        "Preview and apply C# renames, file renames, fixes and refactorings. Without apply=true, a call writes nothing and returns a preview or a listing of actions, with a proposalId. To apply it, send the same action, that proposalId and apply=true, with an actionIndex if it came from a listing. A result also names the inactive #if branches and generated code that the edit breaks. Positions are one-based.";
 
     public static bool ReadOnly => false;
 
