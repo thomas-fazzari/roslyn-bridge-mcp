@@ -1,0 +1,21 @@
+namespace Sample.Application;
+
+public class Shadow
+{
+    private readonly int source = 5;
+
+    public int Read()
+    {
+#if NET11_0_OR_GREATER
+        int target = 100;
+#else
+        int other = 100;
+#endif
+        int total = source;
+#if NET11_0_OR_GREATER
+        return total + target;
+#else
+        return total + other;
+#endif
+    }
+}

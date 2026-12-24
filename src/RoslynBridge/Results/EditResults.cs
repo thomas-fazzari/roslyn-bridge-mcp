@@ -60,6 +60,8 @@ internal sealed record EditReceipt(bool Applied, IReadOnlyList<FileOperation> Op
 
     public DiagnosticReport? Diagnostics { get; init; }
 
+    public IReadOnlyList<string> Warnings { get; init; } = [];
+
     public bool Partial => !Applied && Operations.Count > 0;
 
     public int FileCount =>
@@ -107,6 +109,7 @@ internal sealed record EditReceipt(bool Applied, IReadOnlyList<FileOperation> Op
             text.Append('\n');
         }
 
+        AppendWarnings(text, Warnings, budget);
         Diagnostics?.Write(text, budget);
     }
 }
@@ -118,6 +121,8 @@ internal sealed record ProposalPreview(
     JsonElement? Command
 ) : ToolResult
 {
+    public IReadOnlyList<string> Warnings { get; init; } = [];
+
     public bool Truncated => Files.Any(file => file.Truncated);
 
     internal override void Write(StringBuilder text, int budget)
@@ -127,6 +132,7 @@ internal sealed record ProposalPreview(
             .Append(": ")
             .Append(Count(Files.Count, "file", "files"))
             .Append(", not applied\n");
+        AppendWarnings(text, Warnings, budget / 2);
         var shown = AppendWithin(text, Files.Select(FileBlock), budget);
         if (
             Command is { } command

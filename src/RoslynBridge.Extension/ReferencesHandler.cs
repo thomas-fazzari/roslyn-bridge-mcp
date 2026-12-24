@@ -77,7 +77,12 @@ internal sealed class ReferencesHandler
 
         var solution = document.Project.Solution;
         var referenced = await FindReferencesAsync(symbol, solution, cancellationToken);
-        var inactive = await InactiveUses.FindAsync(symbol, solution, cancellationToken);
+        var inactive = await InactiveUses.FindAsync(
+            symbol,
+            solution,
+            newName: null,
+            cancellationToken
+        );
         foreach (var (variant, same) in inactive.Variants)
         {
             referenced = referenced.AddRange(

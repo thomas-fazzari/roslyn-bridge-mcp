@@ -23,9 +23,11 @@ internal sealed record InactiveUses(
     IReadOnlyList<LspLocation> Unbound
 )
 {
+    /// <param name="newName">For a rename, the name whose inactive uses may conflict with it.</param>
     public static async Task<InactiveUses> FindAsync(
         ISymbol symbol,
         Solution solution,
+        string? newName,
         CancellationToken cancellationToken,
         VariantCache? cache = null
     )
@@ -43,7 +45,7 @@ internal sealed record InactiveUses(
             .OfType<Project>()
             .DistinctBy(project => project.Id);
         var sites = await InactiveBranches.NamingAsync(
-            written,
+            newName is null ? written : [.. written, newName],
             solution
                 .ProjectsThatSee(declaring)
                 .Concat(bases.SelectMany(project => solution.ProjectsThatSee(project)))

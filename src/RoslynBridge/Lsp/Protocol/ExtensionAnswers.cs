@@ -74,6 +74,21 @@ internal sealed record ExtensionReferences(
     public static ExtensionReferences NotFound { get; } = new(Found: false, [], [], 0, []);
 }
 
+/// <param name="Found">False when Roslyn finds no symbol to rename at the position.</param>
+/// <param name="Files">The edits of the C# files, or null when those of the LSP request are complete.</param>
+/// <param name="Conflicts">Places where no text fits every framework.</param>
+internal sealed record ExtensionRename(
+    [property: JsonRequired] bool Found,
+    [property: JsonRequired] RenamedFile[]? Files,
+    [property: JsonRequired] LspLocation[] Unbound,
+    [property: JsonRequired] LspLocation[] Conflicts
+);
+
+internal sealed record RenamedFile(
+    [property: JsonRequired] string Uri,
+    [property: JsonRequired] TextEdit[] Edits
+);
+
 /// <param name="Found">False when the position has no expression and declares no name. The caller has no fallback.</param>
 /// <param name="Text">The expression, or the declared name.</param>
 /// <param name="Kind">The syntax kind of the expression, or of the declaration.</param>

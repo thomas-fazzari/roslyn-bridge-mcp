@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.Text;
 
 namespace RoslynBridge.Extension;
 
@@ -58,6 +59,57 @@ internal static class ProjectExtensions
                     string.Equals(other.FilePath, path, StringComparison.Ordinal)
                 )
                 : [project];
+
+        public IEnumerable<Document> DocumentsAt(string path) =>
+            solution
+                .GetDocumentIdsWithFilePath(path)
+                .Select(id => solution.GetDocument(id))
+                .OfType<Document>();
+
+        /// <summary>
+        /// The solution with the new texts of some files. A file without a text is removed,
+        /// and a new file joins the projects that compile the other ones.
+        /// </summary>
+        public Solution WithTexts(IReadOnlyDictionary<string, SourceText?> texts)
+        {
+            List<ProjectId> projects =
+            [
+                .. texts
+                    .Keys.SelectMany(solution.DocumentsAt)
+                    .Select(document => document.Project.Id)
+                    .Distinct(),
+            ];
+            var changed = solution;
+            foreach (var (path, text) in texts)
+            {
+                List<DocumentId> documents =
+                [
+                    .. changed.DocumentsAt(path).Select(document => document.Id),
+                ];
+                if (text is null)
+                {
+                    changed = changed.RemoveDocuments([.. documents]);
+                    continue;
+                }
+
+                foreach (var id in documents)
+                {
+                    changed = changed.WithDocumentText(id, text);
+                }
+
+                foreach (var project in documents.Count == 0 ? projects : [])
+                {
+                    changed = changed.AddDocument(
+                        DocumentId.CreateNewId(project),
+                        Path.GetFileName(path),
+                        text,
+                        filePath: path
+                    );
+                }
+            }
+
+            return changed;
+        }
     }
 
     extension(Project project)

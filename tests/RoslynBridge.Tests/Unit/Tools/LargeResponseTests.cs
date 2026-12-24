@@ -245,4 +245,18 @@ public sealed class LargeResponseTests : TempWorkspaceTests
             );
         text.Length.Should().BeLessThanOrEqualTo(ResultText.MAXIMUM_RESPONSE_CHARACTERS);
     }
+
+    [Fact]
+    public void CountsTheWarningsThatDoNotFitAPreview()
+    {
+        var preview = new ProposalPreview("proposal", [], Command: null)
+        {
+            Warnings = [.. Enumerable.Repeat("breaks net8.0: src/Tone.cs 5:36 CS0117", 1_000)],
+        };
+
+        var lines = ResultLines.Lines(ResponseText(preview.ToResponse()));
+
+        lines[1].Should().StartWith("breaks net8.0: ");
+        lines[^1].Should().StartWith(TRUNCATED_PREFIX).And.EndWith(" more warnings not shown");
+    }
 }

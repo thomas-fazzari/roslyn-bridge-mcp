@@ -66,7 +66,7 @@ When the Roslyn extension gives no answer, a last line says that compiler-insert
 ## Inactive and generated code
 
 An `#if` branch that no loaded target framework compiles is inactive, such as the `#else` of `#if DEBUG`.
-`references`, `reads`, `writes`, `callers`, `impact` and [unused code](symbols.md) also search these branches. The bridge compiles the files whose inactive code holds the name again, with the preprocessor symbols that activate the branch.
+`references`, `reads`, `writes`, `callers`, `impact`, [unused code](symbols.md) and `rename` also search these branches. The bridge compiles the files whose inactive code holds the name again, with the preprocessor symbols that activate the branch.
 
 Some occurrences bind to no declaration, for example because the branch needs a package that the project does not reference. A final line lists them, and none of them is a certain use:
 
@@ -83,7 +83,7 @@ generated code: 2 more omitted. Use lsp request to list them.
 
 Limits:
 
-- At most 8 combinations of preprocessor symbols are compiled per symbol. The occurrences in the other branches are unresolved.
+- At most 8 combinations of preprocessor symbols are compiled per symbol or edit. The occurrences in the other branches are unresolved.
 - A use that does not write the name is not found, such as an operator or `new()` with a type taken from its target.
 - Razor files, comments and strings are not searched.
 - `implementation`, `callees`, `supertypes` and `subtypes` leave out inactive code.

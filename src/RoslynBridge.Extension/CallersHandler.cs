@@ -45,7 +45,12 @@ internal sealed class CallersHandler
             );
         }
 
-        var inactive = await InactiveUses.FindAsync(symbol, solution, cancellationToken);
+        var inactive = await InactiveUses.FindAsync(
+            symbol,
+            solution,
+            newName: null,
+            cancellationToken
+        );
         foreach (var (variant, same) in inactive.Variants)
         {
             await AddCallersAsync(same, variant.Solution, seen, found, cancellationToken);

@@ -187,6 +187,7 @@ internal sealed class UnusedHandler
         var inactive = await InactiveUses.FindAsync(
             symbol,
             solution,
+            newName: null,
             cancellationToken,
             search.Variants
         );

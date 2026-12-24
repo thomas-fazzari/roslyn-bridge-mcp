@@ -50,14 +50,21 @@ internal sealed partial class ChangeExecutor(
         CancellationToken cancellationToken
     )
     {
+        var warnings = EditWarnings.Unbound(change.Unbound ?? [], paths).ToList();
         if (!apply)
-            return await PreviewAsync(change, cancellationToken);
+            return await PreviewAsync(change, warnings, cancellationToken);
 
         var generation = session.Generation;
         return RecoveredOnFailure(await ApplyAsync(change, cancellationToken), generation) switch
         {
             ToolError error => error,
-            EditReceipt receipt => await WithDiagnosticsAsync(receipt, cancellationToken),
+            EditReceipt receipt => await WithDiagnosticsAsync(
+                receipt with
+                {
+                    Warnings = warnings,
+                },
+                cancellationToken
+            ),
         };
     }
 
@@ -133,6 +140,7 @@ internal sealed partial class ChangeExecutor(
 
     private async Task<Result<ToolResult>> PreviewAsync(
         ProposedEdit change,
+        IReadOnlyList<string> warnings,
         CancellationToken cancellationToken
     ) =>
         await edits.PreviewAsync(change.Edit, change.Snapshot, cancellationToken) switch
@@ -142,7 +150,10 @@ internal sealed partial class ChangeExecutor(
                 proposals.Remember(change with { Snapshot = preview.Snapshot }),
                 preview.Files,
                 change.Command?.Raw
-            ),
+            )
+            {
+                Warnings = warnings,
+            },
         };
 
     private async Task<Result<EditReceipt>> ApplyAsync(

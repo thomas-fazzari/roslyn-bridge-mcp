@@ -64,7 +64,19 @@ internal sealed partial class RoslynRpc(
         CancellationToken cancellationToken
     ) =>
         BridgeTelemetry.TraceLspAsync(method, () =>
-            InvokeAsync<T>(method, parameters, cancellationToken)
+            InvokeAsync<T>(method, parameters, requestTimeout, cancellationToken)
+        );
+
+    /// <summary>
+    /// Asks for an answer that the call can go without. It gets a third of the timeout, which leaves time for the others.
+    /// </summary>
+    public Task<Result<T?>> RequestOptionalAsync<T>(
+        string method,
+        JsonNode? parameters,
+        CancellationToken cancellationToken
+    ) =>
+        BridgeTelemetry.TraceLspAsync(method, () =>
+            InvokeAsync<T>(method, parameters, requestTimeout / 3, cancellationToken)
         );
 
     /// <summary>
@@ -161,11 +173,12 @@ internal sealed partial class RoslynRpc(
     private async Task<Result<T?>> InvokeAsync<T>(
         string method,
         JsonNode? parameters,
+        TimeSpan limit,
         CancellationToken cancellationToken
     )
     {
         var rpc = Rpc;
-        using var deadline = new CancellationTokenSource(requestTimeout, time);
+        using var deadline = new CancellationTokenSource(limit, time);
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(
             cancellationToken,
             deadline.Token

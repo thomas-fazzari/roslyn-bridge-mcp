@@ -412,8 +412,8 @@ fails, the call returns lsp_error. The other actions keep working.
 INACTIVE AND GENERATED CODE
 ---------------------------
 An #if branch that no loaded target framework compiles is inactive, such as the
-#else of #if DEBUG. references, reads, writes, callers, impact and symbols
-with unused also search these branches. The bridge compiles the files
+#else of #if DEBUG. references, reads, writes, callers, impact, symbols with
+unused and rename also search these branches. The bridge compiles the files
 whose inactive code holds the name again, with the preprocessor symbols that
 activate the branch.
 Some occurrences bind to no declaration, for example because the branch needs a
@@ -421,7 +421,7 @@ package that the project does not reference. references, reads, writes and
 callers list them on a final line, and none of them is a certain use:
 unresolved in inactive code: src/Legacy.cs 12:9
 Limits:
-- At most 8 combinations of symbols are compiled per symbol. The
+- At most 8 combinations of symbols are compiled per symbol or edit. The
   occurrences in the other branches are unresolved.
 - A use that does not write the name is not found, such as an operator or new()
   with a type taken from its target.
@@ -528,6 +528,12 @@ A position without a symbol returns symbol_not_found, as for navigate.
 A newName that Roslyn rejects, such as a name with a dot, returns
 invalid_request.
 
+A rename includes the uses in inactive #if branches. When the target frameworks
+of a file need different texts, the bridge writes one that keeps the same
+declaration in each of them, such as this.count where only one framework has a
+local named count. When no such text exists, the rename returns invalid_request
+and writes nothing.
+
 RENAME A FILE
 -------------
 For a file, newName is the workspace-relative destination:
@@ -584,7 +590,8 @@ follows (change, create, delete, or rename OLD -> NEW), then its excerpts:
 when the start differs in the new text. Excerpts keep some unchanged context.
 "preview truncated:" marks an incomplete view of the changes.
 The preview is limited to 32 000 characters. "truncated: N of M files shown"
-marks omitted files, and "command omitted" an omitted command description.
+marks omitted files, "truncated: N more warnings not shown" omitted warnings,
+and "command omitted" an omitted command description.
 These display limits do not change the edit stored by proposalId.
 
 PROPOSAL LIFETIME AND FAILURES
@@ -618,6 +625,13 @@ src/Calculator.cs
 2 files checked, 1 diagnostic in 1 file
 Without that totals line, the check was skipped. Run diagnostics on the
 changed files then.
+
+A preview and a receipt of a rename also name the places in inactive #if
+branches that hold the old name but bind to nothing there:
+not updated in inactive code: src/Legacy.cs 12:9
+Read each place and edit it by hand if it is a use. The positions are those
+before the edit.
+An edit that would write conflict markers returns invalid_request.
 
 Edits must remain inside the workspace. The bridge rejects symlinks below its
 root. Each file replacement is atomic. A failed multi-file operation can leave

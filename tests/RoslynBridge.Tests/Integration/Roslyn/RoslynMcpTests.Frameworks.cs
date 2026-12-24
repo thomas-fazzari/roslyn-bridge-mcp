@@ -1,6 +1,8 @@
 // SPDX-FileCopyrightText: 2026 Thomas Fazzari
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+using RoslynBridge.Tests.Assertions;
+
 namespace RoslynBridge.Tests.Integration.Roslyn;
 
 public sealed partial class RoslynMcpTests
@@ -9,6 +11,41 @@ public sealed partial class RoslynMcpTests
     private const string GENERATOR_PROJECT = "Generator/Generator.csproj";
     private const string SETTINGS_TEST_FILE = "Application/Settings.cs";
     private const string BRANCHES_TEST_FILE = "Application/Branches.cs";
+    private const string SHADOW_TEST_FILE = "Application/Shadow.cs";
+
+    [Fact(Explicit = true, Timeout = TEST_TIMEOUT_MILLISECONDS)]
+    public async Task RenamesToOneTextThatFitsEveryFrameworkAsync()
+    {
+        await using var workspace = await FrameworksAsync(TestContext.Current.CancellationToken);
+        var original = await workspace.ReadFileAsync(SHADOW_TEST_FILE);
+
+        var applied = await workspace.CallAsync(Renaming("Shadow.source", "target"));
+
+        // Only net11.0 has the local that hides the field, and both frameworks share the line
+        applied.Should().BeApplied();
+        (await workspace.ReadFileAsync(SHADOW_TEST_FILE))
+            .Should()
+            .Be(
+                original
+                    .Replace("int source =", "int target =", StringComparison.Ordinal)
+                    .Replace("total = source;", "total = this.target;", StringComparison.Ordinal)
+            );
+    }
+
+    [Fact(Explicit = true, Timeout = TEST_TIMEOUT_MILLISECONDS)]
+    public async Task RenamesTheUsesInInactiveBranchesAsync()
+    {
+        await using var workspace = await FrameworksAsync(TestContext.Current.CancellationToken);
+        var original = await workspace.ReadFileAsync(BRANCHES_TEST_FILE);
+
+        var applied = await workspace.CallAsync(Renaming("Branches.Shared", "Common"));
+
+        applied.Should().BeApplied();
+        applied.Should().Contain($"not updated in inactive code: {BRANCHES_TEST_FILE} 25:59\n");
+        (await workspace.ReadFileAsync(BRANCHES_TEST_FILE))
+            .Should()
+            .Be(original.Replace(" Shared(", " Common(", StringComparison.Ordinal));
+    }
 
     [Fact(Explicit = true, Timeout = TEST_TIMEOUT_MILLISECONDS)]
     public async Task FindsTheUsesInInactiveBranchesAsync()
@@ -50,6 +87,20 @@ public sealed partial class RoslynMcpTests
     }
 
     [Fact(Explicit = true, Timeout = TEST_TIMEOUT_MILLISECONDS)]
+    public async Task RenamesADeclarationThatDebugAndReleaseRepeatAsync()
+    {
+        await using var workspace = await FrameworksAsync(TestContext.Current.CancellationToken);
+        var original = await workspace.ReadFileAsync(SETTINGS_TEST_FILE);
+
+        var applied = await workspace.CallAsync(Renaming("Settings.Address", "Url"));
+
+        applied.Should().BeApplied();
+        (await workspace.ReadFileAsync(SETTINGS_TEST_FILE))
+            .Should()
+            .Be(original.Replace("Address()", "Url()", StringComparison.Ordinal));
+    }
+
+    [Fact(Explicit = true, Timeout = TEST_TIMEOUT_MILLISECONDS)]
     public async Task AnswersForASymbolWithoutANameAsync()
     {
         await using var workspace = await FrameworksAsync(TestContext.Current.CancellationToken);
@@ -67,4 +118,13 @@ public sealed partial class RoslynMcpTests
             overlay: FRAMEWORKS_FIXTURE,
             generator: GENERATOR_PROJECT
         );
+
+    private static LspRequest Renaming(string symbol, string newName) =>
+        new()
+        {
+            Action = LspAction.Rename,
+            Symbol = symbol,
+            NewName = newName,
+            Apply = true,
+        };
 }

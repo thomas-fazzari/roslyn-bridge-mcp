@@ -3,6 +3,7 @@
 
 using RoslynBridge.Changes;
 using RoslynBridge.Common;
+using RoslynBridge.Editing;
 using RoslynBridge.Lsp;
 using RoslynBridge.Lsp.Protocol;
 using RoslynBridge.Results;
@@ -12,6 +13,7 @@ namespace RoslynBridge.Features.Edit.Rename;
 
 internal sealed class RenameHandler(
     RoslynSession session,
+    WorkspacePaths paths,
     SymbolLocator locator,
     ChangeExecutor executor
 ) : IToolHandler<RenameRequest, ToolResult>
@@ -37,13 +39,67 @@ internal sealed class RenameHandler(
         if (renamed.IsError(out var renameError, out var edit))
             return renameError;
 
-        return edit is null
-            ? await RenameRefusalAsync(position, request.NewName, cancellationToken)
-            : await executor.CompleteAsync(
-                new ProposedEdit(request.Action, versioned, edit),
-                request.Apply,
-                cancellationToken
+        if (edit is null)
+            return await RenameRefusalAsync(position, request.NewName, cancellationToken);
+
+        var completion = await CompletedAsync(position, request, edit, cancellationToken);
+        if (completion.IsError(out var conflictError, out var completed))
+            return conflictError;
+
+        return await executor.CompleteAsync(
+            new ProposedEdit(request.Action, versioned, completed.Edit, Unbound: completed.Unbound),
+            request.Apply,
+            cancellationToken
+        );
+    }
+
+    // The edit of textDocument/rename has no inactive code, and markers where frameworks need different texts
+    private async Task<
+        Result<(WorkspaceEdit Edit, IReadOnlyList<LspLocation> Unbound)>
+    > CompletedAsync(
+        DocumentPosition position,
+        RenameRequest request,
+        WorkspaceEdit edit,
+        CancellationToken cancellationToken
+    )
+    {
+        var completing = await session.Connection.Extension.CompleteRenameAsync(
+            position,
+            request.NewName,
+            edit.HasConflictMarkers,
+            cancellationToken
+        );
+        // Without the extension, the edit of the LSP request stays usable
+        if (completing.IsError(out var error, out var completion))
+        {
+            return error.IsInfrastructureFailure ? (edit, Array.Empty<LspLocation>()) : error;
+        }
+
+        if (!completion.Found)
+            return (edit, Array.Empty<LspLocation>());
+
+        if (completion.Conflicts is [var conflict, ..])
+        {
+            var file = paths.TryGetWorkspaceFile(conflict.Uri!)?.RelativePath ?? conflict.Uri;
+            return ToolError.InvalidRequest(
+                $"The target frameworks of {file} need different texts at {ResultText.Position(conflict.Range!.Value.Start.OneBased)} for this rename. Pass another name."
             );
+        }
+
+        if (completion.Files is not { } files)
+            return (edit, completion.Unbound);
+
+        var replaced = files.Select(file => paths.TryGetWorkspaceFile(file.Uri)).ToHashSet();
+        return (
+            new WorkspaceEdit([
+                .. edit.Operations.Where(operation =>
+                    operation is not TextDocumentEdit { Uri: var uri }
+                    || !replaced.Contains(paths.TryGetWorkspaceFile(uri))
+                ),
+                .. files.Select(file => new TextDocumentEdit(file.Uri, Version: null, file.Edits)),
+            ]),
+            completion.Unbound
+        );
     }
 
     // Roslyn returns no edit both for a position without a symbol and for a name it rejects
