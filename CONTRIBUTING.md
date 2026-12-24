@@ -4,7 +4,7 @@ Read [the architecture](docs/architecture.md) and [the code and test rules](AGEN
 
 ## Setup
 
-This project uses [mise](https://mise.jdx.dev) as its tool manager and task runner:
+This project uses [mise](https://mise.jdx.dev) as its tool manager and task runner.
 
 ```sh
 mise install
@@ -12,7 +12,7 @@ mise run install
 mise run hooks:install
 ```
 
-A dev container is available in `.devcontainer`, with the tools and the Roslyn language server that the integration tests need.
+The dev container in `.devcontainer` has the tools and the Roslyn language server that the integration tests need.
 
 ## Validation
 
@@ -32,11 +32,13 @@ Integration tests start the installed `roslyn-language-server`. Set `ROSLYN_BRID
 
 Run `mise lock` after you change a tool in `mise.toml` or the SDK in `global.json`, including on a Renovate branch.
 
-To try a local package, run `mise run pack`, then install it from `artifacts/nupkg` at the repository root. The brackets pin the exact version. Without them, `0.0.0-dev` is a minimum and NuGet installs the latest release instead:
+To try a local package, run `mise run pack`, then install it from `artifacts/nupkg` at the repository root:
 
 ```sh
 dotnet tool install ThomasFazzari.RoslynBridge --tool-path DIRECTORY --add-source artifacts/nupkg --version "[0.0.0-dev]"
 ```
+
+The brackets pin the exact version. Without them, `0.0.0-dev` is a minimum and NuGet installs the latest release instead.
 
 ## Try the server
 
@@ -64,7 +66,7 @@ Pick the first type that applies:
 | 6     | Does it change the build or the deployment?               | `build`    |
 | 7     | Does it change infrastructure, DevOps or backups?         | `ops`      |
 | 8     | Is it a maintenance or other non-code task?               | `chore`    |
-| 9     | Does it restructure code specifically for performance?    | `perf`     |
+| 9     | Does it restructure code for performance?                 | `perf`     |
 | 10    | Does it restructure code without changing behavior?       | `refactor` |
 
 A tool name, a parameter, a result line, an error code, a command-line option or a release asset name is a public contract. Changing one is a `feat!` or `fix!`.

@@ -10,14 +10,14 @@ DO_NOT_TRACK = "1"
 
 [tools]
 "dotnet:csharpier" = "1.4.2"
+"github:PowerShell/PSScriptAnalyzer" = { version = "1.25.0", asset_pattern = "PSScriptAnalyzer.*.nupkg", format = "zip" }
 "github:rust-lang/mdBook" = "0.5.4"
 hk = "2.16.0"
+powershell = "7.7.1"
 rumdl = "v0.4.1"
-shellcheck = "0.12.0"
-shfmt = "3.15.0"
 
 [task_config]
-includes = ["eng/tasks"]
+shell = "pwsh -NoProfile -Command"
 
 [tasks.install]
 description = "Restores the .NET dependencies"
@@ -25,39 +25,39 @@ run = "dotnet restore RoslynBridge.slnx"
 
 [tasks.build]
 description = "Builds the solution with analyzers (CONFIGURATION defaults to Debug)"
-run = 'dotnet build RoslynBridge.slnx --configuration "${CONFIGURATION:-Debug}"'
+run = "dotnet build RoslynBridge.slnx --configuration ($env:CONFIGURATION ?? 'Debug')"
 
 [tasks.test]
-description = "Runs the unit tests, with extra arguments passed to dotnet test"
+description = "Runs the unit tests, with extra arguments passed to the test runner"
 depends = ["build"]
-run = 'dotnet test --solution RoslynBridge.slnx --configuration "${CONFIGURATION:-Debug}" --no-build --no-restore -- --explicit off'
+run = "dotnet test --solution RoslynBridge.slnx --configuration ($env:CONFIGURATION ?? 'Debug') --no-build --no-restore -- --explicit off"
 
 [tasks.test-integration]
 description = "Runs the explicit tests against the real Roslyn server"
 depends = ["build"]
-run = 'dotnet test --solution RoslynBridge.slnx --configuration "${CONFIGURATION:-Debug}" --no-build --no-restore -- --explicit only --filter-class RoslynBridge.Tests.Integration.Roslyn.RoslynMcpTests'
+run = "dotnet test --solution RoslynBridge.slnx --configuration ($env:CONFIGURATION ?? 'Debug') --no-build --no-restore -- --explicit only --filter-class RoslynBridge.Tests.Integration.Roslyn.RoslynMcpTests"
 
 [tasks.check]
 description = "Runs every formatting, analyzer, documentation, license notice and unit test check"
 run = [{ tasks = ["hooks:check", "fmt:check", "docs:build", "notices:check"] }, { task = "test" }]
 
 [tasks.fix]
-description = "Formats every file and fixes lint through the steps of hk.pkl"
+description = "Formats every file and fixes lint"
 run = "hk fix --all"
 
 [tasks.pack]
 description = "Packs the .NET tool package into artifacts/nupkg (APP_VERSION is optional)"
-run = 'dotnet pack src/RoslynBridge/RoslynBridge.csproj --configuration Release -p:Version="${APP_VERSION:-0.0.0-dev}" --output artifacts/nupkg'
+run = "dotnet pack src/RoslynBridge/RoslynBridge.csproj --configuration Release -p:Version=$($env:APP_VERSION ?? '0.0.0-dev') --output artifacts/nupkg"
 
 [tasks.inspect]
 description = "Opens MCP Inspector on the Debug build (WORKSPACE defaults to this repository)"
 depends = ["build"]
-run = 'npx -y @modelcontextprotocol/inspector@2.19.0 -e DOTNET_ROOT="${DOTNET_ROOT:-$(mise where dotnet)}" -- src/RoslynBridge/bin/Debug/net11.0/RoslynBridge --workspace "${WORKSPACE:-$PWD}"'
+run = "npx -y '@modelcontextprotocol/inspector@2.19.0' -e DOTNET_ROOT=$($env:DOTNET_ROOT ?? (mise where dotnet)) -- src/RoslynBridge/bin/Debug/net11.0/RoslynBridge --workspace ($env:WORKSPACE ?? $PWD)"
 
 [tasks.dev-tool]
 description = "Publishes a snapshot of the server to artifacts/dev-tool for an MCP client"
 run = [
-  "rm -rf artifacts/dev-tool",
+  "if (Test-Path artifacts/dev-tool) { Remove-Item artifacts/dev-tool -Recurse -Force }",
   "dotnet publish src/RoslynBridge/RoslynBridge.csproj --configuration Release --output artifacts/dev-tool",
 ]
 
@@ -70,7 +70,7 @@ description = "Validates the Git hook configuration"
 run = "hk validate"
 
 [tasks."fmt:check"]
-description = "Checks the formatting and lint of every file through the steps of hk.pkl"
+description = "Checks the formatting and lint of every file"
 run = "hk check --all"
 
 [tasks."docs:dev"]
@@ -85,3 +85,45 @@ run = "mdbook build docs"
 description = "Lints Markdown, checks its formatting and builds the documentation"
 depends = ["docs:build"]
 run = "rumdl check ."
+
+[tasks."notices:check"]
+description = "Checks that THIRD_PARTY_NOTICES.md lists the packages the tool package ships"
+file = "eng/tasks/Test-ThirdPartyNotice.ps1"
+shell = "pwsh -NoProfile -File"
+
+[tasks."bench:fixtures"]
+description = "Clones the benchmark repositories at the tags in bench/fixtures.tsv and restores them"
+file = "eng/tasks/bench/Restore-BenchmarkFixture.ps1"
+shell = "pwsh -NoProfile -File"
+
+[tasks."bench:run"]
+description = "Benchmarks BENCH_HEAD (this checkout when empty) against BENCH_BASELINE (master by default, empty for none), with extra arguments passed to BenchmarkDotNet"
+depends = ["bench:fixtures"]
+file = "eng/tasks/bench/Invoke-Benchmark.ps1"
+shell = "pwsh -NoProfile -File"
+
+[tasks."bench:release"]
+description = "Benchmarks a release tag against the last benchmarked release before it (or BENCH_BASELINE) and writes bench/results/<tag>"
+depends = ["bench:fixtures"]
+file = "eng/tasks/bench/Publish-BenchmarkResult.ps1"
+shell = "pwsh -NoProfile -File"
+
+[tasks."ci:version"]
+description = "Computes APP_VERSION from the Git tag and exports it to the CI job"
+file = "eng/tasks/ci/Set-PackageVersion.ps1"
+shell = "pwsh -NoProfile -File"
+
+[tasks."ci:roslyn"]
+description = "Installs Roslyn for the integration tests and exports its path to the CI job"
+file = "eng/tasks/ci/Install-RoslynServer.ps1"
+shell = "pwsh -NoProfile -File"
+
+[tasks."ci:release"]
+description = "Publishes the GitHub release with the tested tool package"
+file = "eng/tasks/ci/New-GitHubRelease.ps1"
+shell = "pwsh -NoProfile -File"
+
+[tasks."ci:nuget"]
+description = "Pushes the tool package to nuget.org"
+file = "eng/tasks/ci/Publish-NuGetPackage.ps1"
+shell = "pwsh -NoProfile -File"
