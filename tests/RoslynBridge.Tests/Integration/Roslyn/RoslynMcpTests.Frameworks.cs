@@ -82,8 +82,62 @@ public sealed partial class RoslynMcpTests
         var callers = await workspace.CallAsync(
             new LspRequest { Action = LspAction.Callers, Symbol = "Texts.Prefix" }
         );
+        var applied = await workspace.CallAsync(Renaming("Texts.Prefix", "Start"));
+
         // Each target framework has its own copy of the generated call
         callers.Should().Be("generated code: 2 more omitted. Use lsp request to list them.");
+        applied.Should().BeApplied();
+        applied
+            .Should()
+            .Contain(
+                "breaks generated code: Welcome.g.cs 5:42 CS0117 'Texts' does not contain a definition for 'Prefix'\n"
+            );
+    }
+
+    [Fact(Explicit = true, Timeout = TEST_TIMEOUT_MILLISECONDS)]
+    public async Task ReportsTheCodeThatUsesARenamedGeneratedMemberAsync()
+    {
+        await using var workspace = await FrameworksAsync(TestContext.Current.CancellationToken);
+
+        var preview = await workspace.CallAsync(
+            Renaming("Payload", "Invoice") with
+            {
+                Apply = false,
+            }
+        );
+
+        preview
+            .Should()
+            .Contain("breaks a use of generated code: Application/PayloadUse.cs 5:59 CS1061 ");
+    }
+
+    [Fact(Explicit = true, Timeout = TEST_TIMEOUT_MILLISECONDS)]
+    public async Task ReportsTheInactiveCodeThatACodeActionBreaksAsync()
+    {
+        await using var workspace = await FrameworksAsync(TestContext.Current.CancellationToken);
+        var request = await workspace.AtAsync(
+            LspAction.CodeActions,
+            BRANCHES_TEST_FILE,
+            "Helper() => 5"
+        );
+        var listing = await workspace.CallAsync(request);
+
+        var applied = await workspace.CallAsync(
+            request with
+            {
+                ActionIndex = ActionIndex(listing, line =>
+                    line.EndsWith(" Remove unused member", StringComparison.Ordinal)
+                ),
+                Apply = true,
+            }
+        );
+
+        applied.Should().BeApplied();
+        applied
+            .Should()
+            .Contain(
+                $"breaks inactive code (NEVER): {BRANCHES_TEST_FILE} 23:44 CS0103 The name 'Helper' does not exist in the current context\n"
+            );
     }
 
     [Fact(Explicit = true, Timeout = TEST_TIMEOUT_MILLISECONDS)]
@@ -98,6 +152,37 @@ public sealed partial class RoslynMcpTests
         (await workspace.ReadFileAsync(SETTINGS_TEST_FILE))
             .Should()
             .Be(original.Replace("Address()", "Url()", StringComparison.Ordinal));
+    }
+
+    [Fact(Explicit = true, Timeout = TEST_TIMEOUT_MILLISECONDS)]
+    public async Task ReportsTheGeneratedCodeThatUsesAnEnumMemberAsync()
+    {
+        await using var workspace = await FrameworksAsync(TestContext.Current.CancellationToken);
+
+        var applied = await workspace.CallAsync(Renaming("Tone.Warm", "Soft"));
+
+        applied.Should().Contain("breaks generated code: Welcome.g.cs 7:");
+    }
+
+    [Fact(Explicit = true, Timeout = TEST_TIMEOUT_MILLISECONDS)]
+    public async Task ReportsTheFrameworkThatARenameBreaksAsync()
+    {
+        await using var workspace = await FrameworksAsync(TestContext.Current.CancellationToken);
+
+        var applied = await workspace.CallAsync(Renaming("Primary.Load", "Read"));
+
+        // Source is another class in each framework, so no text of the shared line fits both
+        applied.Should().Contain($"breaks net10.0: {SETTINGS_TEST_FILE} 36:41 CS0117 ");
+    }
+
+    [Fact(Explicit = true, Timeout = TEST_TIMEOUT_MILLISECONDS)]
+    public async Task ReportsTheFrameworkThatHasTheTypeOfTheSdkAsync()
+    {
+        await using var workspace = await FrameworksAsync(TestContext.Current.CancellationToken);
+
+        var applied = await workspace.CallAsync(Renaming("Turnstile.TryEnter", "TryPass"));
+
+        applied.Should().Contain("breaks net11.0: Application/Gates.cs 16:45 CS1061 ");
     }
 
     [Fact(Explicit = true, Timeout = TEST_TIMEOUT_MILLISECONDS)]

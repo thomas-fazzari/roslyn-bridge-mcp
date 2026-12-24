@@ -116,6 +116,18 @@ internal sealed class EditedDocument(WorkspaceFilePath path, byte[]? original)
         );
     }
 
+    public Result<IReadOnlyList<EditedFile>> EditedFiles()
+    {
+        if (Content is null)
+            return new EditedFile[] { new(Path, Text: null) };
+
+        if (Decode(Content).IsError(out var error, out var text))
+            return error;
+
+        var edited = new EditedFile(Path, text);
+        return CaseOnlyRename ? new[] { new(OriginalPath, Text: null), edited } : [edited];
+    }
+
     private Result<string> Decode(byte[]? content)
     {
         if (content is null)

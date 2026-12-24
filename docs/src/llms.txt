@@ -626,11 +626,31 @@ src/Calculator.cs
 Without that totals line, the check was skipped. Run diagnostics on the
 changed files then.
 
-A preview and a receipt of a rename also name the places in inactive #if
-branches that hold the old name but bind to nothing there:
+A preview and a receipt also name the code that the edit leaves broken outside
+the changed files' diagnostics. These lines do not stop the edit. They come
+before the files of a preview and after the file operations of a receipt:
 not updated in inactive code: src/Legacy.cs 12:9
-Read each place and edit it by hand if it is a use. The positions are those
-before the edit.
+breaks inactive code (!DEBUG): src/Report.cs 16:16 CS0103 The name 'Pad' does not exist in the current context
+breaks net8.0: src/Tone.cs 5:36 CS0117 'Backup' does not contain a definition for 'Read'
+breaks generated code: Hello.g.cs 5:41 CS0117 'Text' does not contain a definition for 'Prefix'
+breaks a use of generated code: src/Orders.cs 9:52 CS1061 'OrderContext' does not contain a definition for 'Order'
+- not updated: the name is in an inactive branch, but binds to nothing
+  there. Read each place and edit it by hand if it is a use. The positions are
+  those before the edit.
+- breaks inactive code: the parentheses give the preprocessor symbols that
+  compile the branch.
+- breaks net8.0: this target framework has the error, for example because a
+  using alias in an #if gives the name another declaration there. An error that
+  several frameworks share is listed once.
+- breaks generated code: a source generator writes this file. Change the
+  generator or its input, or choose another edit.
+- breaks a use of generated code: the generator no longer writes a member that
+  this file uses. Edit the file by hand.
+"inactive and generated code not checked: REASON" means that this check failed
+or took more than a third of the request timeout.
+Inactive branches in other files are checked when the edit renames or removes a
+declaration, or changes its modifiers. An edit that only changes the type of a
+member is not checked there.
 An edit that would write conflict markers returns invalid_request.
 
 Edits must remain inside the workspace. The bridge rejects symlinks below its

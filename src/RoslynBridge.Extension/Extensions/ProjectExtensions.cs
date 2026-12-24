@@ -136,6 +136,18 @@ internal static class ProjectExtensions
                 == true;
 
         /// <summary>
+        /// Whether the text holds one of <paramref name="names"/>, also inside a longer word.
+        /// </summary>
+        public async Task<bool> NamesAnyAsync(
+            IReadOnlyCollection<string> names,
+            CancellationToken cancellationToken
+        )
+        {
+            var text = (await document.GetTextAsync(cancellationToken)).ToString();
+            return names.Any(name => text.Contains(name, StringComparison.Ordinal));
+        }
+
+        /// <summary>
         /// True for a file named like generated code, such as Form1.Designer.cs.
         /// </summary>
         public bool HasGeneratedName =>

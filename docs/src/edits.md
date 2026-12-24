@@ -45,13 +45,28 @@ Proposals expire after five minutes. A reload or a Roslyn restart discards them.
 On `stale_edit`, request a new preview. Changes to other source files keep the proposal valid.
 After an applied file creation or rename, the bridge waits for Roslyn to attach the new file to its project, and reloads Roslyn only if that takes too long.
 
-## Uses left out
+## Code left broken
 
-A preview and a receipt name the places in inactive `#if` branches that hold the old name but bind to nothing there. Read each place and edit it by hand if it is a use. The positions are those before the edit.
+The diagnostics of a changed file come from one target framework. They leave out the other frameworks, inactive `#if` branches, generated code and the files that use it. A preview and a receipt name the errors that the edit adds there. These lines do not stop the edit. They come before the files of a preview and after the file operations of a receipt:
 
 ```text
 not updated in inactive code: src/Legacy.cs 12:9
+breaks inactive code (!DEBUG): src/Report.cs 16:16 CS0103 The name 'Pad' does not exist in the current context
+breaks net8.0: src/Tone.cs 5:36 CS0117 'Backup' does not contain a definition for 'Read'
+breaks generated code: Hello.g.cs 5:41 CS0117 'Text' does not contain a definition for 'Prefix'
+breaks a use of generated code: src/Orders.cs 9:52 CS1061 'OrderContext' does not contain a definition for 'Order'
 ```
+
+| Line                                      | Meaning                                                                                                                                                                               |
+| ----------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `not updated in inactive code`            | The name is in an inactive branch but binds to nothing there. Read each place and edit it by hand if it is a use. The positions are those before the edit.                            |
+| `breaks inactive code`                    | The parentheses give the preprocessor symbols that compile the branch.                                                                                                                |
+| `breaks net8.0`                           | This target framework has the error, for example because a `using` alias in an `#if` gives the name another declaration there. An error that several frameworks share is listed once. |
+| `breaks generated code`                   | A source generator writes this file. Change the generator or its input, or choose another edit.                                                                                       |
+| `breaks a use of generated code`          | The generator no longer writes a member that this file uses. Edit the file by hand.                                                                                                   |
+| `inactive and generated code not checked` | The check failed or took more than a third of the request timeout. The line gives the reason.                                                                                         |
+
+Inactive branches in other files are checked when the edit renames or removes a declaration, or changes its modifiers. An edit that only changes the type of a member is not checked there.
 
 An edit that would write conflict markers returns `invalid_request`.
 

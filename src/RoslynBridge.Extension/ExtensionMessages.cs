@@ -37,6 +37,28 @@ internal sealed record RenameEdit(
     [property: JsonPropertyName("newText")] string NewText
 );
 
+internal sealed record CheckEditRequest(
+    [property: JsonPropertyName("files")] IReadOnlyList<EditedFile> Files
+);
+
+internal sealed record EditedFile(
+    [property: JsonPropertyName("path")] string Path,
+    [property: JsonPropertyName("text")] string? Text
+);
+
+internal sealed record CheckEditResponse(
+    [property: JsonPropertyName("broken")] IReadOnlyList<BrokenCode> Broken,
+    [property: JsonPropertyName("unbound")] IReadOnlyList<LspLocation> Unbound
+);
+
+internal sealed record BrokenCode(
+    [property: JsonPropertyName("path")] string Path,
+    [property: JsonPropertyName("origin")] string Origin,
+    [property: JsonPropertyName("position")] LspPosition Position,
+    [property: JsonPropertyName("code")] string Code,
+    [property: JsonPropertyName("message")] string Message
+);
+
 /// <param name="Found">False when the caller must ask textDocument/references instead.</param>
 /// <param name="Locations">Workspace references, in the shape of LSP locations.</param>
 /// <param name="Written">The locations that documentHighlight marks as writes.</param>

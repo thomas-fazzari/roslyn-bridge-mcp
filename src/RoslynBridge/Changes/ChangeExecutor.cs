@@ -50,7 +50,11 @@ internal sealed partial class ChangeExecutor(
         CancellationToken cancellationToken
     )
     {
-        var warnings = EditWarnings.Unbound(change.Unbound ?? [], paths).ToList();
+        // The check compares with the state before the edit, so it runs before the write
+        var checking = await WarningsAsync(change, cancellationToken);
+        if (checking.IsError(out var checkError, out var warnings))
+            return checkError;
+
         if (!apply)
             return await PreviewAsync(change, warnings, cancellationToken);
 
@@ -136,6 +140,35 @@ internal sealed partial class ChangeExecutor(
         // Opening a document changes its version, so the versions are recorded again
         var versions = await session.Connection.Documents.CopyVersionsAsync(cancellationToken);
         return (snapshot with { DocumentVersions = versions }, value);
+    }
+
+    // The edit stays usable without the check, so a failed check is itself a warning
+    private async Task<Result<IReadOnlyList<string>>> WarningsAsync(
+        ProposedEdit change,
+        CancellationToken cancellationToken
+    )
+    {
+        var editing = await edits.EditedFilesAsync(change.Edit, change.Snapshot, cancellationToken);
+        if (editing.IsError(out var editError, out var files))
+            return editError;
+
+        var unbound = change.Unbound ?? [];
+        if (files.Count == 0)
+            return EditWarnings.Unbound(unbound, paths).ToList();
+
+        var checking = await session.Connection.Extension.CheckEditAsync(files, cancellationToken);
+        if (checking.IsError(out var error, out var check))
+        {
+            return EditWarnings
+                .Unbound(unbound, paths)
+                .Append(EditWarnings.Unchecked(error))
+                .ToList();
+        }
+
+        return EditWarnings
+            .Unbound([.. unbound, .. check.Unbound], paths)
+            .Concat(EditWarnings.Broken(check.Broken, paths))
+            .ToList();
     }
 
     private async Task<Result<ToolResult>> PreviewAsync(

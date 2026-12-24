@@ -44,6 +44,28 @@ internal sealed partial class WorkspaceEditService(WorkspacePaths paths)
     }
 
     /// <summary>
+    /// The new texts of the C# files that <paramref name="edit"/> changes.
+    /// </summary>
+    public async Task<Result<IReadOnlyList<EditedFile>>> EditedFilesAsync(
+        WorkspaceEdit edit,
+        WorkspaceSnapshot snapshot,
+        CancellationToken cancellationToken
+    )
+    {
+        var planned = await PlanAsync(edit, snapshot, cancellationToken);
+        if (planned.IsError(out var planError, out var documents))
+            return planError;
+
+        var described = documents
+            .Where(document => document.Changed && WorkspacePaths.IsCSharpFile(document.Path))
+            .Select(document => document.EditedFiles())
+            .All();
+        return described.IsError(out var error, out var files)
+            ? error
+            : files.SelectMany(file => file).ToList();
+    }
+
+    /// <summary>
     /// Returns an <see cref="EditFailure"/> when the edit fails after it changed a file.
     /// </summary>
     public async Task<Result<EditReceipt>> ApplyAsync(

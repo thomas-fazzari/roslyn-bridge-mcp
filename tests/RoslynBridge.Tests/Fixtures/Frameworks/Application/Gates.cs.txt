@@ -1,0 +1,17 @@
+#if NET11_0_OR_GREATER
+using Gate = System.Threading.Lock;
+#else
+using Gate = Sample.Application.Turnstile;
+#endif
+
+namespace Sample.Application;
+
+public sealed class Turnstile
+{
+    public bool TryEnter() => true;
+}
+
+public static class Gates
+{
+    public static bool Open() => new Gate().TryEnter();
+}
