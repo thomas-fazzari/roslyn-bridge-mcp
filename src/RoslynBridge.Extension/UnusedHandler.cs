@@ -37,6 +37,7 @@ internal sealed class UnusedHandler
             .Select(project => project.Id)
             .ToHashSet();
 
+        var variants = new VariantCache();
         var uses = new IReadOnlyList<Use>[candidates.Count];
         await Parallel.ForEachAsync(
             Enumerable.Range(0, candidates.Count),
@@ -47,7 +48,7 @@ internal sealed class UnusedHandler
             },
             async (index, token) =>
                 uses[index] = await UsesAsync(
-                    new Search(index, candidates[index], indexes, files, testProjects),
+                    new Search(index, candidates[index], indexes, files, testProjects, variants),
                     solution,
                     token
                 )
@@ -178,9 +179,38 @@ internal sealed class UnusedHandler
         CancellationToken cancellationToken
     )
     {
+        var symbol = search.Candidate.Symbol;
+        var uses = await FindUsesAsync(search, symbol, solution, cancellationToken);
+        if (uses.Exists(use => use is { Owners: [], Test: false }))
+            return uses;
+
+        var inactive = await InactiveUses.FindAsync(
+            symbol,
+            solution,
+            cancellationToken,
+            search.Variants
+        );
+        if (inactive.Unbound.Count > 0)
+            uses.Add(new Use([], Test: false));
+
+        foreach (var (variant, same) in inactive.Variants)
+        {
+            uses.AddRange(await FindUsesAsync(search, same, variant.Solution, cancellationToken));
+        }
+
+        return uses;
+    }
+
+    private static async Task<List<Use>> FindUsesAsync(
+        Search search,
+        ISymbol symbol,
+        Solution solution,
+        CancellationToken cancellationToken
+    )
+    {
         var uses = new List<Use>();
         var references = await SymbolFinder.FindReferencesAsync(
-            search.Candidate.Symbol,
+            symbol,
             solution,
             cancellationToken
         );
@@ -389,7 +419,8 @@ internal sealed class UnusedHandler
         Candidate Candidate,
         Dictionary<DeclarationKey, int> Indexes,
         HashSet<string> Files,
-        HashSet<ProjectId> TestProjects
+        HashSet<ProjectId> TestProjects,
+        VariantCache Variants
     );
 
     /// <param name="Owners">The candidates whose declaration holds the use, innermost first.</param>

@@ -62,14 +62,16 @@ internal sealed record ExtensionFailure(
 
 /// <param name="Written">The locations that documentHighlight marks as writes.</param>
 /// <param name="Generated">References in source-generated documents, which are only counted.</param>
+/// <param name="Unbound">Places in inactive code that hold the name, but where Roslyn finds no symbol.</param>
 internal sealed record ExtensionReferences(
     [property: JsonRequired] bool Found,
     [property: JsonRequired] LspLocation[] Locations,
     [property: JsonRequired] LspLocation[] Written,
-    [property: JsonRequired] int Generated
+    [property: JsonRequired] int Generated,
+    [property: JsonRequired] LspLocation[] Unbound
 ) : IExtensionAnswer<ExtensionReferences>
 {
-    public static ExtensionReferences NotFound { get; } = new(Found: false, [], [], 0);
+    public static ExtensionReferences NotFound { get; } = new(Found: false, [], [], 0, []);
 }
 
 /// <param name="Found">False when the position has no expression and declares no name. The caller has no fallback.</param>
@@ -103,11 +105,15 @@ internal sealed record ExtensionExpression(
 /// LSP incoming calls for callers, which may also name the member they go through, and outgoing calls for callees.
 /// </param>
 /// <param name="External">For callees, the number of distinct methods outside the workspace that the member calls. Callers leave it at 0.</param>
+/// <param name="Generated">For callers, the calls in source-generated documents, which are only counted.</param>
 internal sealed record ExtensionCalls(
     [property: JsonRequired] bool Found,
     [property: JsonRequired] LspCall[] Calls,
-    int External = 0
+    int External = 0,
+    int Generated = 0
 ) : IExtensionAnswer<ExtensionCalls>
 {
+    public LspLocation[] Unbound { get; init; } = [];
+
     public static ExtensionCalls NotFound { get; } = new(Found: false, []);
 }

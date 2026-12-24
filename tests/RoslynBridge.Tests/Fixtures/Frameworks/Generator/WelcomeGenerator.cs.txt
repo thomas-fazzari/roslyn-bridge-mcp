@@ -1,0 +1,23 @@
+using Microsoft.CodeAnalysis;
+
+namespace Sample.Generator;
+
+[Generator]
+public sealed class WelcomeGenerator : IIncrementalGenerator
+{
+    private const string SOURCE = """
+        namespace Sample.Application;
+
+        public static class Welcome
+        {
+            public static string Text() => Texts.Prefix();
+
+            public static Tone Tone() => Sample.Application.Tone.Warm;
+        }
+        """;
+
+    public void Initialize(IncrementalGeneratorInitializationContext context) =>
+        context.RegisterPostInitializationOutput(output =>
+            output.AddSource("Welcome.g.cs", SOURCE)
+        );
+}

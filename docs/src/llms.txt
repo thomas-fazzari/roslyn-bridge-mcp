@@ -244,7 +244,8 @@ lines and means only test projects use the symbol. A test project references
 an xUnit, NUnit, MSTest or TUnit assembly. A use from a test project counts
 for code in a test project, so a test helper that a test uses stays live.
 A use inside the symbol's own declaration, in a documentation comment or in a
-using directive does not count. An unused type stands for its members, which
+using directive does not count. A use in an inactive #if branch counts, as in
+INACTIVE AND GENERATED CODE. An unused type stands for its members, which
 get no line of their own. A used member keeps its types, as an extension
 method keeps its static class. A partial type is checked only when every part
 outside generated code is selected.
@@ -289,6 +290,10 @@ files. limit defaults to 50 and accepts 1 through 250. A final line starting wit
 a complete reference or implementation list. No match returns "no locations".
 References and implementations leave out source-generated code and end with a
 line counting the omitted occurrences. Use the lsp tool with action=request to list them.
+callers and impact count the calls of source-generated code with the same line,
+once per target framework:
+generated code: 2 more omitted. Use lsp request to list them.
+A symbol that only generated code calls gets this line instead of "no callers".
 reads and writes return the lines of references, filtered to the references
 that read or write the symbol. x += 1, x++ and out x are writes. A ref argument
 is both, except that Volatile.Read and Interlocked.Read only read and
@@ -403,6 +408,28 @@ returns "no expression". Move the position onto the name. A position that
 touches no symbol returns symbol_not_found, as for other actions. context,
 limit and offset do not apply. Without the Roslyn extension, or when it
 fails, the call returns lsp_error. The other actions keep working.
+
+INACTIVE AND GENERATED CODE
+---------------------------
+An #if branch that no loaded target framework compiles is inactive, such as the
+#else of #if DEBUG. references, reads, writes, callers, impact and symbols
+with unused also search these branches. The bridge compiles the files
+whose inactive code holds the name again, with the preprocessor symbols that
+activate the branch.
+Some occurrences bind to no declaration, for example because the branch needs a
+package that the project does not reference. references, reads, writes and
+callers list them on a final line, and none of them is a certain use:
+unresolved in inactive code: src/Legacy.cs 12:9
+Limits:
+- At most 8 combinations of symbols are compiled per symbol. The
+  occurrences in the other branches are unresolved.
+- A use that does not write the name is not found, such as an operator or new()
+  with a type taken from its target.
+- Razor files, comments and strings are not searched.
+- implementation, callees, supertypes and subtypes leave out inactive code.
+- A caller declared in an inactive branch has a name that navigate does not find.
+  Read it at its position.
+- Without the Roslyn extension, or when it fails, inactive code is not searched.
 
 PAGING
 ------

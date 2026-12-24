@@ -10,6 +10,7 @@ namespace RoslynBridge.Extension;
 
 internal static partial class SymbolExtensions
 {
+    private const string ATTRIBUTE_SUFFIX = "Attribute";
     private const string DEBUGGER_DISPLAY_NAME = "System.Diagnostics.DebuggerDisplayAttribute";
     private const string STRUCT_LAYOUT_NAME =
         "System.Runtime.InteropServices.StructLayoutAttribute";
@@ -45,6 +46,22 @@ internal static partial class SymbolExtensions
         STRUCT_LAYOUT_NAME,
     }.ToFrozenSet(StringComparer.Ordinal);
 
+    /// <summary>
+    /// The names that code can write for a declared name. An attribute also goes without its suffix.
+    /// </summary>
+    public static IEnumerable<string> WrittenAs(string name)
+    {
+        // An anonymous type and an extension block have an empty name
+        if (name.Length == 0)
+            return [];
+
+        return
+            name.EndsWith(ATTRIBUTE_SUFFIX, StringComparison.Ordinal)
+            && name.Length > ATTRIBUTE_SUFFIX.Length
+            ? [name, name[..^ATTRIBUTE_SUFFIX.Length]]
+            : [name];
+    }
+
     extension(INamedTypeSymbol type)
     {
         /// <summary>
@@ -73,6 +90,62 @@ internal static partial class SymbolExtensions
 
     extension(ISymbol symbol)
     {
+        public IEnumerable<string> WrittenNames =>
+            WrittenAs(
+                symbol
+                    is IMethodSymbol
+                    {
+                        MethodKind: MethodKind.Constructor
+                            or MethodKind.StaticConstructor
+                            or MethodKind.Destructor,
+                    }
+                    ? symbol.ContainingType.Name
+                    // An explicit implementation has the interface in its name
+                    : symbol.Name[(symbol.Name.LastIndexOf('.') + 1)..]
+            );
+
+        /// <summary>
+        /// The members that this one overrides or implements.
+        /// </summary>
+        public IEnumerable<ISymbol> BaseMembers
+        {
+            get
+            {
+                for (var member = symbol; member is not null; member = member.OverriddenMember)
+                {
+                    if (!SymbolEqualityComparer.Default.Equals(member, symbol))
+                        yield return member;
+
+                    foreach (var contract in member.ImplementedMembers)
+                    {
+                        yield return contract;
+                    }
+                }
+            }
+        }
+
+        private ISymbol? OverriddenMember =>
+            symbol switch
+            {
+                IMethodSymbol method => method.OverriddenMethod,
+                IPropertySymbol property => property.OverriddenProperty,
+                IEventSymbol member => member.OverriddenEvent,
+                _ => null,
+            };
+
+        private IEnumerable<ISymbol> ImplementedMembers =>
+            symbol is IMethodSymbol or IPropertySymbol or IEventSymbol
+            && symbol.ContainingType is { TypeKind: not TypeKind.Interface } type
+                ? type
+                    .AllInterfaces.SelectMany(contract =>
+                        symbol.WrittenNames.SelectMany(name => contract.GetMembers(name))
+                    )
+                    .Where(member =>
+                        type.FindImplementationForInterfaceMember(member) is { } implementation
+                        && SymbolEqualityComparer.Default.Equals(implementation.Definition, symbol)
+                    )
+                : [];
+
         /// <summary>
         /// The defining part of a partial member, which stands for all its parts.
         /// </summary>

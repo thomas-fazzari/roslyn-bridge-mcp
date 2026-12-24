@@ -1,0 +1,5 @@
+<Solution>
+  <Project Path="Contracts/Contracts.csproj" />
+  <Project Path="Generator/Generator.csproj" />
+  <Project Path="Application/Application.csproj" />
+</Solution>

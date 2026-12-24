@@ -28,11 +28,13 @@ internal sealed class RoslynTestWorkspace : IAsyncDisposable
         _client ?? throw new InvalidOperationException("The MCP client is not connected.");
 
     /// <param name="overlay">A fixture directory whose files replace or add to the workspace fixture.</param>
+    /// <param name="generator">A source generator project, which Roslyn runs only once it is built.</param>
     public static async Task<RoslynTestWorkspace> CreateAsync(
         CancellationToken cancellationToken,
         int requestTimeoutSeconds = 30,
         string? settings = null,
-        string? overlay = null
+        string? overlay = null,
+        string? generator = null
     )
     {
         var workspace = new RoslynTestWorkspace(
@@ -48,7 +50,10 @@ internal sealed class RoslynTestWorkspace : IAsyncDisposable
             if (settings is not null)
                 await workspace.WriteFileAsync(ProjectSettings.FILE_NAME, settings);
 
-            await workspace.RestoreAsync();
+            await workspace.RunDotnetAsync("restore", "Workspace.slnx");
+            if (generator is not null)
+                await workspace.RunDotnetAsync("build", generator);
+
             await workspace.ConnectAsync(requestTimeoutSeconds);
             return workspace;
         }
@@ -168,13 +173,13 @@ internal sealed class RoslynTestWorkspace : IAsyncDisposable
         }
     }
 
-    private async Task RestoreAsync()
+    private async Task RunDotnetAsync(string command, string project)
     {
         using var process = new Process();
         process.StartInfo = new ProcessStartInfo("dotnet")
         {
             WorkingDirectory = _directory.FullName,
-            ArgumentList = { "restore", "Workspace.slnx", "--nologo", "--verbosity", "quiet" },
+            ArgumentList = { command, project, "--nologo", "--verbosity", "quiet" },
             RedirectStandardOutput = true,
             RedirectStandardError = true,
             UseShellExecute = false,

@@ -343,6 +343,7 @@ public sealed class ExtensionFallbackTests : TempWorkspaceTests
                         ["locations"] = new JsonArray(Location(foundPath)),
                         ["written"] = new JsonArray(),
                         ["generated"] = 0,
+                        ["unbound"] = new JsonArray(),
                     }.ToJsonString(),
                 }
             );

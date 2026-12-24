@@ -30,7 +30,11 @@ internal static class ImplicitCallers
             return [];
 
         var callers = new List<ImplicitCaller>();
-        foreach (var project in ProjectsThatSee(target, solution, cancellationToken))
+        foreach (
+            var project in solution.ProjectsThatSee(
+                solution.GetProject(target.ContainingAssembly, cancellationToken)
+            )
+        )
         {
             foreach (var document in project.Documents)
             {
@@ -83,37 +87,6 @@ internal static class ImplicitCallers
             }
         }
     }
-
-    // A project that is not the member's own can reach it only through a reference, or not at all for a metadata member
-    private static IEnumerable<Project> ProjectsThatSee(
-        ISymbol target,
-        Solution solution,
-        CancellationToken cancellationToken
-    )
-    {
-        var declaring = solution.GetProject(target.ContainingAssembly, cancellationToken);
-        if (declaring is null)
-            return solution.Projects.Where(IsCSharp);
-
-        // Each target framework of a project is a project of its own, with its dependents
-        var variants = declaring.FilePath is { } path
-            ? solution.Projects.Where(project =>
-                string.Equals(project.FilePath, path, StringComparison.Ordinal)
-            )
-            : [declaring];
-        var graph = solution.GetProjectDependencyGraph();
-        var ids = new HashSet<ProjectId>();
-        foreach (var variant in variants)
-        {
-            ids.Add(variant.Id);
-            ids.UnionWith(graph.GetProjectsThatTransitivelyDependOnThisProject(variant.Id));
-        }
-
-        return ids.Select(id => solution.GetProject(id)).OfType<Project>().Where(IsCSharp);
-    }
-
-    private static bool IsCSharp(Project project) =>
-        string.Equals(project.Language, LanguageNames.CSharp, StringComparison.Ordinal);
 
     // The implicit operations of a node, such as the handler creation of an interpolated string, wrap its explicit one
     private static IOperation? OperationOf(

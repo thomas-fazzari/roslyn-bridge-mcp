@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.Text;
 
 namespace RoslynBridge.Extension;
 
@@ -43,6 +44,20 @@ internal static class LspConversions
                 new LspPosition(span.End.Line, span.End.Character)
             );
         }
+    }
+
+    extension(LinePosition position)
+    {
+        public LspPosition ToLspPosition() => new(position.Line, position.Character);
+    }
+
+    extension(TextLineCollection lines)
+    {
+        public LspRange ToLspRange(TextSpan span) =>
+            new(
+                lines.GetLinePosition(span.Start).ToLspPosition(),
+                lines.GetLinePosition(span.End).ToLspPosition()
+            );
     }
 
     extension(string filePath)
