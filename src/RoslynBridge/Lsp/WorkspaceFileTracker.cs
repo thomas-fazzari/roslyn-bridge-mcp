@@ -68,7 +68,7 @@ internal sealed partial class WorkspaceFileTracker(WorkspacePaths paths, ILogger
     }
 
     /// <summary>
-    /// Records the files that Roslyn has after loading the workspace.
+    /// Records the baseline files before Roslyn loads the workspace.
     /// </summary>
     public Result Load(CancellationToken cancellationToken)
     {

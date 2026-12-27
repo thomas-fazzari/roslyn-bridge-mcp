@@ -51,16 +51,60 @@ internal static class ByRefAccess
 
     private static ReadOnlySpan<char> WithoutQualifier(ReadOnlySpan<char> text)
     {
+        text = text.TrimEnd();
         if (!text.EndsWith('.'))
             return text;
 
         var end = text.Length - 1;
-        while (end > 0 && IsNameCharacter(text[end - 1]))
+        while (end > 0)
         {
-            end--;
+            var current = text[end - 1];
+            if (IsNameCharacter(current))
+            {
+                end--;
+            }
+            else if (current is ']' or ')')
+            {
+                var open = SkipBalanced(text, end - 1);
+                if (open < 0)
+                    break;
+
+                end = open;
+            }
+            else
+            {
+                break;
+            }
         }
 
         return text[..end];
+    }
+
+    private static int SkipBalanced(ReadOnlySpan<char> text, int close)
+    {
+        var expected = new Stack<char>();
+        for (var index = close; index >= 0; index--)
+        {
+            switch (text[index])
+            {
+                case ']':
+                    expected.Push('[');
+                    break;
+                case ')':
+                    expected.Push('(');
+                    break;
+                case '[' or '(':
+                    if (expected.Count == 0 || expected.Pop() != text[index])
+                        return -1;
+
+                    if (expected.Count == 0)
+                        return index;
+
+                    break;
+            }
+        }
+
+        return -1;
     }
 
     private static bool EndsWithKeyword(ReadOnlySpan<char> text, string keyword) =>

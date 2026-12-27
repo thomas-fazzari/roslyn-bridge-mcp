@@ -107,6 +107,9 @@ internal sealed partial class RoslynConnection : IAsyncDisposable
 
     private async Task<Result> InitializeAsync(CancellationToken cancellationToken)
     {
+        if (Documents.LoadFiles(cancellationToken).IsError(out var scanError, out var fileCount))
+            return scanError;
+
         var initialized = await _rpc.InitializeAsync(
             ClientCapabilities.Create(_paths),
             cancellationToken
@@ -135,8 +138,7 @@ internal sealed partial class RoslynConnection : IAsyncDisposable
             return loadError;
         }
 
-        if (Documents.LoadFiles(cancellationToken).IsError(out var scanError, out var fileCount))
-            return scanError;
+        Documents.RequestScan();
 
         if (await Extension.ActivateAsync(cancellationToken) is ToolError activationError)
             return activationError;

@@ -18,8 +18,21 @@ internal static class NavigationExtensions
         public Result<Locations> ToLocations(
             WorkspacePaths paths,
             Paging page,
-            bool skipGenerated
-        ) => locations.FindLocations(paths, skipGenerated).Map(found => found.Page(page));
+            bool skipGenerated,
+            SourceLocation? exclude = null
+        ) =>
+            locations
+                .FindLocations(paths, skipGenerated)
+                .Map(found =>
+                    (
+                        exclude is { } excluded
+                            ? found with
+                            {
+                                Positions = [.. found.Positions.Where(other => other != excluded)],
+                            }
+                            : found
+                    ).Page(page)
+                );
     }
 
     extension(FoundLocations found)

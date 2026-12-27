@@ -126,7 +126,8 @@ internal sealed partial class NavigateHandler(
 
     private Result<ToolResult> DeclarationLocations(
         NavigateRequest request,
-        Result<LspLocation[]> response
+        Result<LspLocation[]> response,
+        SourceLocation? exclude = null
     )
     {
         if (response.IsError(out var error, out var result))
@@ -136,7 +137,8 @@ internal sealed partial class NavigateHandler(
         return result.ToLocations(
             paths,
             request.Page,
-            skipGenerated: request.Action is NavigationAction.Implementation
+            skipGenerated: request.Action is NavigationAction.Implementation,
+            exclude
         ) switch
         {
             ToolError locationsError => locationsError,

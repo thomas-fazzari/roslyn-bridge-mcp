@@ -75,6 +75,31 @@ public sealed class ToolArgumentTests : IAsyncDisposable
     }
 
     [Fact(Timeout = 30_000)]
+    public async Task BulkNavigateRejectsNullQueriesAndNullElementsAsync()
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        await using var server = await ToolServer.StartAsync(_root, _session, cancellationToken);
+
+        var nullQueries = await server.Client.CallToolAsync(
+            BulkNavigateTool.Name,
+            new Dictionary<string, object?>(StringComparer.Ordinal) { ["queries"] = null },
+            cancellationToken: cancellationToken
+        );
+        var nullElement = await server.Client.CallToolAsync(
+            BulkNavigateTool.Name,
+            new Dictionary<string, object?>(StringComparer.Ordinal)
+            {
+                ["queries"] = new object?[] { null },
+            },
+            cancellationToken: cancellationToken
+        );
+
+        nullQueries.Should().BeError(ErrorCodes.INVALID_REQUEST);
+        nullElement.Should().BeError(ErrorCodes.INVALID_REQUEST);
+        _launches.Should().Be(0);
+    }
+
+    [Fact(Timeout = 30_000)]
     public async Task QueriesSentAsAJsonStringAreParsedAsAnArrayAsync()
     {
         var cancellationToken = TestContext.Current.CancellationToken;

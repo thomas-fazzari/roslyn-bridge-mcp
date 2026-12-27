@@ -68,6 +68,24 @@ public sealed class DiagnosticsToolTests : TempWorkspaceTests
         ResponseText(response).Should().StartWith("2 files checked");
     }
 
+    [Theory]
+    [InlineData("{a,b}", 12)]
+    [InlineData("{a}", 40)]
+    public async Task DiagnosticsRejectsExcessiveBraceExpansionAsync(string group, int count)
+    {
+        await WriteFileAsync(Root, "A.cs", "class A {}");
+        await using var session = CreateSession(Root, FakeServer());
+        using var tool = CreateTool(session);
+        var pattern = string.Concat(Enumerable.Repeat(group, count)) + "*.cs";
+
+        var response = await tool.ExecuteAsync(
+            new LspRequest { Action = LspAction.Diagnostics, File = pattern },
+            TestCt
+        );
+
+        response.Should().BeError(ErrorCodes.INVALID_REQUEST);
+    }
+
     [Fact]
     public async Task RepeatedDiagnosticsReuseTheReportThatRoslynKeepsUnchangedAsync()
     {

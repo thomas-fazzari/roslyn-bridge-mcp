@@ -44,48 +44,28 @@ internal sealed partial class NavigateHandler
         );
     }
 
-    private async Task<Result<ToolResult>> ImpactSectionAsync(
+    private Task<Result<ToolResult>> ImpactSectionAsync(
         NavigateRequest request,
         NavigationAction action,
         SourceLocation location,
         CancellationToken cancellationToken
     )
     {
-        var section = await HandleAsync(
-            request with
-            {
-                Action = action,
-                Target = new ResolvedAt(location),
-            },
-            cancellationToken
-        );
+        var sectionRequest = request with { Action = action, Target = new ResolvedAt(location) };
+        if (action is not NavigationAction.Implementation)
+            return HandleAsync(sectionRequest, cancellationToken);
 
         // Roslyn lists a member that nothing overrides as its own implementation
-        return
-            action is not NavigationAction.Implementation
-            || section is not Locations implementations
-            ? section
-            : Without(implementations, location);
-    }
-
-    private static Locations Without(Locations locations, SourceLocation location)
-    {
-        var (file, position) = location;
-        var files = locations
-            .Files.Select(found =>
-                found.File == file
-                    ? found with
-                    {
-                        Positions = [.. found.Positions.Where(other => other != position)],
-                    }
-                    : found
-            )
-            .Where(found => found.Positions.Count > 0)
-            .ToList();
-        var removed =
-            locations.Files.Sum(found => found.Positions.Count)
-            - files.Sum(found => found.Positions.Count);
-        return locations with { Files = files, Total = locations.Total - removed };
+        return AtPositionAsync(
+            sectionRequest,
+            async (position, token) =>
+                DeclarationLocations(
+                    sectionRequest,
+                    await session.Connection.ImplementationAsync(position, token),
+                    exclude: location
+                ),
+            cancellationToken
+        );
     }
 
     // For a member, Roslyn prepares the hierarchy of its containing type, whose name lies elsewhere

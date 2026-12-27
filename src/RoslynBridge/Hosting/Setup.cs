@@ -131,7 +131,7 @@ internal static class Setup
         RoslynLocator locator,
         string root,
         TextWriter output,
-        Action<ProcessStartInfo> run
+        Func<ProcessStartInfo, int> run
     )
     {
         var tools = locator.GlobalToolsDirectory;
@@ -179,7 +179,18 @@ internal static class Setup
             startInfo.ArgumentList.Add(argument);
         }
 
-        run(startInfo);
+        var exitCode = run(startInfo);
+        if (exitCode != 0)
+        {
+            output.WriteLine(
+                string.Create(
+                    CultureInfo.InvariantCulture,
+                    $"Failed to install or update the Roslyn language server (exit code {exitCode})."
+                )
+            );
+            return null;
+        }
+
         try
         {
             return locator.FindServer(explicitPath: null);
@@ -201,10 +212,14 @@ internal static class Setup
         return Directory.GetDirectories(store) is [var version] ? Path.GetFileName(version) : null;
     }
 
-    private static void RunToCompletion(ProcessStartInfo startInfo)
+    private static int RunToCompletion(ProcessStartInfo startInfo)
     {
         using var process = Process.Start(startInfo);
-        process?.WaitForExit();
+        if (process is null)
+            return -1;
+
+        process.WaitForExit();
+        return process.ExitCode;
     }
 
     // A command on PATH can be a broken version manager shim, so the agent must answer --version

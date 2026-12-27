@@ -48,6 +48,15 @@ internal sealed class FakeRoslynServer : IRoslynServer
     public Task ProjectLoad { get; set; } = Task.CompletedTask;
 
     /// <summary>
+    /// Completes as soon as the server receives the initialized notification.
+    /// </summary>
+    public Task Initialized => _initialized.Task;
+
+    private readonly TaskCompletionSource _initialized = new(
+        TaskCreationOptions.RunContinuationsAsynchronously
+    );
+
+    /// <summary>
     /// The capabilities of the initialize answer. Defaults to none.
     /// </summary>
     public JsonObject Capabilities { get; set; } = [];
@@ -165,6 +174,7 @@ internal sealed class FakeRoslynServer : IRoslynServer
         public async Task InitializedAsync(JsonObject parameters)
         {
             _ = parameters;
+            server._initialized.TrySetResult();
             await server.ProjectLoad;
             await server._rpc.NotifyAsync(LspMethods.WORKSPACE_PROJECT_INITIALIZATION_COMPLETE);
         }

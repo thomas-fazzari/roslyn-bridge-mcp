@@ -8,6 +8,7 @@ namespace RoslynBridge.Workspace;
 internal sealed class FileSelection(WorkspacePaths paths)
 {
     internal const int MAXIMUM_FILES = 1000;
+    private const int MAXIMUM_BRACE_DEPTH = 32;
 
     /// <summary>
     /// Selects the files of <paramref name="file"/>, or fails when they are more than <see cref="MAXIMUM_FILES"/>.
@@ -35,7 +36,10 @@ internal sealed class FileSelection(WorkspacePaths paths)
         CancellationToken cancellationToken
     )
     {
-        var patterns = file is null or "*" ? ["**/*.cs"] : ExpandBraces(file);
+        var input = file is null or "*" ? "**/*.cs" : file;
+        if (ExpandBraces(input).IsError(out var braceError, out var patterns))
+            return braceError;
+
         if (patterns.TrueForAll(pattern => pattern.IndexOfAny(['*', '?']) < 0))
         {
             return patterns
@@ -63,11 +67,27 @@ internal sealed class FileSelection(WorkspacePaths paths)
     }
 
     // The matcher has no brace alternatives, so `src/{A,B}.cs` becomes one pattern per alternative
-    private static List<string> ExpandBraces(string pattern)
+    private static Result<List<string>> ExpandBraces(string pattern)
+    {
+        var expanded = new List<string>();
+        return ExpandBraces(pattern, expanded, MAXIMUM_BRACE_DEPTH)
+            ? expanded
+            : ToolError.InvalidRequest(
+                $"The glob expands to more than {MAXIMUM_FILES} patterns or {MAXIMUM_BRACE_DEPTH} brace groups. Use a simpler glob."
+            );
+    }
+
+    private static bool ExpandBraces(string pattern, List<string> expanded, int depthRemaining)
     {
         var open = pattern.IndexOf('{', StringComparison.Ordinal);
         if (open < 0)
-            return [pattern];
+        {
+            if (expanded.Count >= MAXIMUM_FILES)
+                return false;
+
+            expanded.Add(pattern);
+            return true;
+        }
 
         var depth = 0;
         var start = open + 1;
@@ -84,19 +104,37 @@ internal sealed class FileSelection(WorkspacePaths paths)
                     start = index + 1;
                     break;
                 case '}' when depth == 0:
+                    if (depthRemaining <= 0)
+                        return false;
+
                     alternatives.Add(pattern[start..index]);
-                    return
-                    [
-                        .. alternatives.SelectMany(alternative =>
-                            ExpandBraces(pattern[..open] + alternative + pattern[(index + 1)..])
-                        ),
-                    ];
+                    var prefix = pattern[..open];
+                    var suffix = pattern[(index + 1)..];
+                    foreach (var alternative in alternatives)
+                    {
+                        if (
+                            !ExpandBraces(
+                                prefix + alternative + suffix,
+                                expanded,
+                                depthRemaining - 1
+                            )
+                        )
+                        {
+                            return false;
+                        }
+                    }
+
+                    return true;
                 case '}':
                     depth--;
                     break;
             }
         }
 
-        return [pattern];
+        if (expanded.Count >= MAXIMUM_FILES)
+            return false;
+
+        expanded.Add(pattern);
+        return true;
     }
 }
