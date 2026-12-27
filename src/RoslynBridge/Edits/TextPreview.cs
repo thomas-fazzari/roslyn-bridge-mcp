@@ -30,8 +30,9 @@ internal static class TextPreview
             : AlignedLines(oldText, newText);
         if (blocks is null)
         {
-            changes.Add(DescribeChange(oldText, newText, origin, origin, ref remaining).Change);
-            return (changes, true);
+            var preview = DescribeChange(oldText, newText, origin, origin, ref remaining);
+            changes.Add(preview.Change);
+            return (changes, preview.Truncated);
         }
 
         var truncated = false;

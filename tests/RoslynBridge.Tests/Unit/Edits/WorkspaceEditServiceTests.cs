@@ -443,6 +443,46 @@ public sealed class WorkspaceEditServiceTests : TempWorkspaceTests
             service.ApplyAsync(Parse(DocumentChanges(operation)), snapshot, TestCt);
     }
 
+    [Fact]
+    public async Task StaleEditRemovesNewlyCreatedEmptyDirectoriesAsync()
+    {
+        var project = await WriteFileAsync(Root, "Sample.csproj", "<Project />");
+        var created = Path.Combine(Root, "NewDir", "Nested", "Created.cs");
+        var service = CreateService();
+        var snapshot = Snapshot(Root);
+        var edit = DocumentChanges(
+            CreateFile(created),
+            DocumentEdit(created, version: null, TextEdit(0, 0, 0, 0, "class Created {}"))
+        );
+        await File.WriteAllTextAsync(project, "<Project Sdk=\"Microsoft.NET.Sdk\" />", TestCt);
+
+        await AssertErrorAsync(Apply, ErrorCodes.STALE_EDIT);
+        Directory.Exists(Path.Combine(Root, "NewDir")).Should().BeFalse();
+        return;
+
+        Task<EditOutcome> Apply() => service.ApplyAsync(Parse(edit), snapshot, TestCt);
+    }
+
+    [Fact]
+    public async Task CancelledEditRemovesNewlyCreatedEmptyDirectoriesAsync()
+    {
+        var created = Path.Combine(Root, "CancelledDir", "Sub", "Created.cs");
+        var service = CreateService();
+        var snapshot = Snapshot(Root);
+        var edit = DocumentChanges(
+            CreateFile(created),
+            DocumentEdit(created, version: null, TextEdit(0, 0, 0, 0, "class Created {}"))
+        );
+        using var cancellation = new CancellationTokenSource();
+        await cancellation.CancelAsync();
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(Apply);
+        Directory.Exists(Path.Combine(Root, "CancelledDir")).Should().BeFalse();
+        return;
+
+        Task<EditOutcome> Apply() => service.ApplyAsync(Parse(edit), snapshot, cancellation.Token);
+    }
+
     protected override void Dispose(bool disposing)
     {
         if (disposing)

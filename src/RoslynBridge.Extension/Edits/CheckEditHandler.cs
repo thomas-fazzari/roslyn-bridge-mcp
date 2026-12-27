@@ -33,7 +33,7 @@ internal sealed class CheckEditHandler
         var lost = await LostDeclarations.FindAsync(solution, texts, cancellationToken);
         // An error of a loaded framework also shows in its variants, and the first one stays
         var frameworks = await FrameworkErrors.FindAsync(solution, texts, lost, cancellationToken);
-        var (inactive, unbound) = await InactiveErrorsAsync(
+        var (inactive, unbound, checkedVariants) = await InactiveErrorsAsync(
             solution,
             texts,
             lost,
@@ -43,7 +43,7 @@ internal sealed class CheckEditHandler
         [
             .. frameworks,
             .. inactive,
-            .. await CreatedFileErrorsAsync(solution, texts, cancellationToken),
+            .. await EditedInactiveErrorsAsync(solution, texts, checkedVariants, cancellationToken),
             .. await GeneratedErrorsAsync(solution, texts, lost, cancellationToken),
         ];
         return new CheckEditResponse(
@@ -54,7 +54,8 @@ internal sealed class CheckEditHandler
 
     private static async Task<(
         IReadOnlyList<BrokenCode> Errors,
-        IReadOnlyList<LspLocation> Unbound
+        IReadOnlyList<LspLocation> Unbound,
+        IReadOnlySet<(DocumentId Id, string Label)> Checked
     )> InactiveErrorsAsync(
         Solution solution,
         IReadOnlyDictionary<string, SourceText?> texts,
@@ -62,14 +63,7 @@ internal sealed class CheckEditHandler
         CancellationToken cancellationToken
     )
     {
-        var branches = new List<InactiveSites>();
-        foreach (var path in texts.Keys)
-        {
-            List<Document> documents = [.. solution.DocumentsAt(path)];
-            var spans = await InactiveBranches.SpansAsync(documents, cancellationToken);
-            if (spans.Count > 0)
-                branches.Add(new InactiveSites(documents, [.. spans.Select(span => span.Start)]));
-        }
+        var branches = await InactiveSitesAsync(solution, texts.Keys, cancellationToken);
 
         foreach (var declarations in lost)
         {
@@ -96,9 +90,11 @@ internal sealed class CheckEditHandler
 
         var errors = new List<BrokenCode>();
         var unbound = new List<LspLocation>();
-        string[] names =
+        var checkedVariants = new HashSet<(DocumentId Id, string Label)>();
+        string[] removed =
         [
-            .. lost.SelectMany(declarations => declarations.Names).Distinct(StringComparer.Ordinal),
+            .. lost.SelectMany(declarations => declarations.Removed)
+                .Distinct(StringComparer.Ordinal),
         ];
         var (variants, left) = await InactiveBranches.CompileAsync(
             solution,
@@ -108,7 +104,8 @@ internal sealed class CheckEditHandler
         );
         foreach (var variant in variants)
         {
-            unbound.AddRange(await InactiveUses.UnboundAsync(variant, names, cancellationToken));
+            unbound.AddRange(await InactiveUses.UnboundAsync(variant, removed, cancellationToken));
+            var variantProjects = InactiveBranches.ProjectsOf(variant.Sites).ToHashSet();
             var after = variant.Solution.WithTexts(texts);
             var affected = variant.Sites.SelectMany(site => site.Documents);
             if (variant.Sites.Any(site => usingFiles.Contains(site.Documents[0].FilePath!)))
@@ -118,6 +115,9 @@ internal sealed class CheckEditHandler
             {
                 if (after.GetDocument(id) is not { } document)
                     continue;
+
+                if (variantProjects.Contains(id.ProjectId))
+                    checkedVariants.Add((id, variant.Label));
 
                 errors.AddRange(
                     await EditErrors.NewErrorsAsync(
@@ -132,39 +132,32 @@ internal sealed class CheckEditHandler
 
         foreach (var site in left)
         {
-            unbound.AddRange(await InactiveUses.LocateAsync(site, names, cancellationToken));
+            unbound.AddRange(await InactiveUses.LocateAsync(site, removed, cancellationToken));
         }
 
-        return (errors, unbound);
+        return (errors, unbound, checkedVariants);
     }
 
-    // A type that moves to a new file can leave behind a using that only its inactive code needs
-    private static async Task<IReadOnlyList<BrokenCode>> CreatedFileErrorsAsync(
+    // Checks newly added #if branches in modified files and inactive code in created files
+    private static async Task<IReadOnlyList<BrokenCode>> EditedInactiveErrorsAsync(
         Solution solution,
         IReadOnlyDictionary<string, SourceText?> texts,
+        IReadOnlySet<(DocumentId Id, string Label)> checkedVariants,
         CancellationToken cancellationToken
     )
     {
         var errors = new List<BrokenCode>();
-        List<string> created = [.. texts.Keys.Where(path => !solution.DocumentsAt(path).Any())];
-        if (created.Count == 0)
-            return errors;
-
         var after = solution.WithTexts(texts);
-        var branches = new List<InactiveSites>();
-        foreach (var path in created)
-        {
-            List<Document> documents = [.. after.DocumentsAt(path)];
-            var spans = await InactiveBranches.SpansAsync(documents, cancellationToken);
-            if (spans.Count > 0)
-                branches.Add(new InactiveSites(documents, [.. spans.Select(span => span.Start)]));
-        }
+        var branches = await InactiveSitesAsync(after, texts.Keys, cancellationToken);
+        if (branches.Count == 0)
+            return errors;
 
         var (variants, _) = await InactiveBranches.CompileAsync(
             after,
             branches,
             cache: null,
-            cancellationToken
+            cancellationToken,
+            skip: checkedVariants
         );
         foreach (var variant in variants)
         {
@@ -173,13 +166,15 @@ internal sealed class CheckEditHandler
                 InactiveBranches.ProjectsOf(variant.Sites),
                 variant.Changes
             );
-            foreach (var document in variant.Sites.SelectMany(site => site.Documents))
+            foreach (
+                var document in variant
+                    .Sites.SelectMany(site => site.Documents)
+                    .DistinctBy(document => document.Id)
+            )
             {
                 errors.AddRange(
                     await EditErrors.NewErrorsAsync(
-                        texts
-                            .Keys.SelectMany(before.DocumentsAt)
-                            .Where(other => other.Project.Id == document.Project.Id),
+                        BeforeDocuments(before, texts, document),
                         variant.Solution.GetDocument(document.Id)!,
                         variant.Label,
                         cancellationToken
@@ -189,6 +184,35 @@ internal sealed class CheckEditHandler
         }
 
         return errors;
+    }
+
+    private static IEnumerable<Document> BeforeDocuments(
+        Solution before,
+        IReadOnlyDictionary<string, SourceText?> texts,
+        Document document
+    ) =>
+        before.GetDocument(document.Id) is { } existing
+            ? [existing]
+            : texts
+                .Keys.SelectMany(before.DocumentsAt)
+                .Where(other => other.Project.Id == document.Project.Id);
+
+    private static async Task<List<InactiveSites>> InactiveSitesAsync(
+        Solution solution,
+        IEnumerable<string> paths,
+        CancellationToken cancellationToken
+    )
+    {
+        var branches = new List<InactiveSites>();
+        foreach (var path in paths)
+        {
+            List<Document> documents = [.. solution.DocumentsAt(path)];
+            var spans = await InactiveBranches.SpansAsync(documents, cancellationToken);
+            if (spans.Count > 0)
+                branches.Add(new InactiveSites(documents, [.. spans.Select(span => span.Start)]));
+        }
+
+        return branches;
     }
 
     private static async Task<IReadOnlyList<BrokenCode>> GeneratedErrorsAsync(

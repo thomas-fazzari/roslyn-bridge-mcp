@@ -106,6 +106,7 @@ internal sealed partial class WorkspaceEditService(WorkspacePaths paths)
             return new EditRejected(planError);
 
         var writes = new List<FileWrite>();
+        var createdDirectories = new List<string>();
         var completedOperations = new List<FileOperation>();
         ApplyFailure? failure;
         (ToolError Error, string Path)? cleanupFailure;
@@ -115,6 +116,7 @@ internal sealed partial class WorkspaceEditService(WorkspacePaths paths)
                 documents,
                 snapshot,
                 writes,
+                createdDirectories,
                 completedOperations,
                 cancellationToken
             );
@@ -122,6 +124,7 @@ internal sealed partial class WorkspaceEditService(WorkspacePaths paths)
         finally
         {
             cleanupFailure = CleanupTemporaryFiles(writes);
+            RemoveEmptyDirectories(createdDirectories);
         }
 
         BridgeTelemetry.EditOperations.Record(completedOperations.Count);
@@ -161,14 +164,20 @@ internal sealed partial class WorkspaceEditService(WorkspacePaths paths)
         List<EditedDocument> documents,
         WorkspaceSnapshot snapshot,
         List<FileWrite> writes,
+        List<string> createdDirectories,
         List<FileOperation> completedOperations,
         CancellationToken cancellationToken
     )
     {
         try
         {
-            if (await StageAsync(documents, writes, cancellationToken) is ToolError error)
+            if (
+                await StageAsync(documents, writes, createdDirectories, cancellationToken)
+                is ToolError error
+            )
+            {
                 return new ApplyFailure(error, Mutation: null);
+            }
 
             if (EnsureCurrent(documents, snapshot, cancellationToken) is ToolError staleError)
                 return new ApplyFailure(staleError, Mutation: null);
@@ -258,9 +267,25 @@ internal sealed partial class WorkspaceEditService(WorkspacePaths paths)
         return failure;
     }
 
+    private static void RemoveEmptyDirectories(List<string> createdDirectories)
+    {
+        for (var index = createdDirectories.Count - 1; index >= 0; index--)
+        {
+            try
+            {
+                Directory.Delete(createdDirectories[index]);
+            }
+            catch (Exception exception) when (ToolError.IsIo(exception))
+            {
+                // Keep directories that still contain files or were removed concurrently
+            }
+        }
+    }
+
     private async Task<Result> StageAsync(
         List<EditedDocument> documents,
         List<FileWrite> writes,
+        List<string> createdDirectories,
         CancellationToken cancellationToken
     )
     {
@@ -272,7 +297,10 @@ internal sealed partial class WorkspaceEditService(WorkspacePaths paths)
             if (paths.Recheck(document.Path) is ToolError error)
                 return error;
 
-            Directory.CreateDirectory(Path.GetDirectoryName(document.Path.FullPath)!);
+            CreateParentDirectory(
+                Path.GetDirectoryName(document.Path.FullPath)!,
+                createdDirectories
+            );
             var write = new FileWrite(
                 document.Path,
                 $"{document.Path.FullPath}.{Guid.NewGuid():N}.tmp",
@@ -286,6 +314,27 @@ internal sealed partial class WorkspaceEditService(WorkspacePaths paths)
         }
 
         return Result.Success;
+    }
+
+    private void CreateParentDirectory(string directory, List<string> createdDirectories)
+    {
+        var missing = new Stack<string>();
+        var current = directory;
+        while (
+            !string.IsNullOrEmpty(current)
+            && !StringComparer.Ordinal.Equals(current, paths.Root)
+            && !Directory.Exists(current)
+        )
+        {
+            missing.Push(current);
+            current = Path.GetDirectoryName(current);
+        }
+
+        while (missing.TryPop(out var next))
+        {
+            Directory.CreateDirectory(next);
+            createdDirectories.Add(next);
+        }
     }
 
     private async Task<Result<List<EditedDocument>>> PlanAsync(
