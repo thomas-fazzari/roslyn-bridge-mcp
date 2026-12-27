@@ -45,16 +45,20 @@ internal sealed partial class ChangeExecutor(
         CancellationToken cancellationToken
     )
     {
+        var planning = await edits.PlanAsync(change.Edit, change.Snapshot, cancellationToken);
+        if (planning.IsError(out var planError, out var planned))
+            return planError;
+
         // The check compares with the state before the edit, so it runs before the write
-        var checking = await WarningsAsync(change, cancellationToken);
+        var checking = await WarningsAsync(change, planned, cancellationToken);
         if (checking.IsError(out var checkError, out var warnings))
             return checkError;
 
         if (!apply)
-            return await PreviewAsync(change, warnings, cancellationToken);
+            return Preview(change, planned, warnings, cancellationToken);
 
         var generation = session.Generation;
-        var outcome = await ApplyAsync(change, cancellationToken);
+        var outcome = await ApplyAsync(change, planned, cancellationToken);
         return await FinishAsync(outcome, generation, cancellationToken) switch
         {
             ToolError error => error,
@@ -141,11 +145,11 @@ internal sealed partial class ChangeExecutor(
     // The edit stays usable without the check, so a failed check is itself a warning
     private async Task<Result<IReadOnlyList<string>>> WarningsAsync(
         ProposedEdit change,
+        PlannedEdit planned,
         CancellationToken cancellationToken
     )
     {
-        var editing = await edits.EditedFilesAsync(change.Edit, change.Snapshot, cancellationToken);
-        if (editing.IsError(out var editError, out var files))
+        if (WorkspaceEditService.EditedFiles(planned).IsError(out var editError, out var files))
             return editError;
 
         var unbound = change.Unbound ?? [];
@@ -167,12 +171,13 @@ internal sealed partial class ChangeExecutor(
             .ToList();
     }
 
-    private async Task<Result<ToolResult>> PreviewAsync(
+    private Result<ToolResult> Preview(
         ProposedEdit change,
+        PlannedEdit planned,
         IReadOnlyList<string> warnings,
         CancellationToken cancellationToken
     ) =>
-        await edits.PreviewAsync(change.Edit, change.Snapshot, cancellationToken) switch
+        edits.Preview(planned, cancellationToken) switch
         {
             ToolError error => error,
             EditPreview preview => new ProposalPreview(
@@ -187,10 +192,11 @@ internal sealed partial class ChangeExecutor(
 
     private async Task<EditOutcome> ApplyAsync(
         ProposedEdit change,
+        PlannedEdit planned,
         CancellationToken cancellationToken
     )
     {
-        var outcome = await edits.ApplyAsync(change.Edit, change.Snapshot, cancellationToken);
+        var outcome = await edits.ApplyAsync(planned, cancellationToken);
         if (change.Command is null || outcome is not EditReceipt applied)
             return outcome;
 

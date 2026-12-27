@@ -75,6 +75,9 @@ internal static class ProjectExtensions
                 )
                 : [project];
 
+        public bool IsGenerated(SyntaxReference reference) =>
+            solution.GetDocument(reference.SyntaxTree) is SourceGeneratedDocument;
+
         public IEnumerable<Document> DocumentsAt(string path) =>
             solution
                 .GetDocumentIdsWithFilePath(path)

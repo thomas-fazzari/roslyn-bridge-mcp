@@ -2,7 +2,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 using RoslynBridge.Contracts;
-using RoslynBridge.Lsp.Protocol;
 using RoslynBridge.Symbols;
 using RoslynBridge.Workspace;
 
@@ -10,31 +9,6 @@ namespace RoslynBridge.Features.Navigate;
 
 internal static class NavigationExtensions
 {
-    extension(LspLocation[] locations)
-    {
-        /// <summary>
-        /// With <paramref name="skipGenerated"/>, source-generated locations are only counted.
-        /// </summary>
-        public Result<Locations> ToLocations(
-            WorkspacePaths paths,
-            Paging page,
-            bool skipGenerated,
-            SourceLocation? exclude = null
-        ) =>
-            locations
-                .FindLocations(paths, skipGenerated)
-                .Map(found =>
-                    (
-                        exclude is { } excluded
-                            ? found with
-                            {
-                                Positions = [.. found.Positions.Where(other => other != excluded)],
-                            }
-                            : found
-                    ).Page(page)
-                );
-    }
-
     extension(FoundLocations found)
     {
         public Locations Page(Paging page)

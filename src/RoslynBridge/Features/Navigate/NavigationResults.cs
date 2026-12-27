@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 using RoslynBridge.Contracts;
+using RoslynBridge.Lsp.Protocol;
 using static RoslynBridge.Contracts.ResultText;
 
 namespace RoslynBridge.Features.Navigate;
@@ -20,51 +21,39 @@ internal sealed record NoExpression : ToolResult
     internal override void Write(StringBuilder text, int budget) => text.Append("no expression\n");
 }
 
-/// <param name="Text">The expression, or the declared name.</param>
-/// <param name="Kind">The syntax kind of the expression, or of the declaration.</param>
-/// <param name="Declaration">True when the position is on the name that a declaration introduces.</param>
 /// <param name="Symbol">The bound or declared symbol.</param>
-/// <param name="Instantiation">The constructed generic or reduced extension method that the code uses.</param>
-/// <param name="UnboundReason">Why the expression binds to no symbol, with the <paramref name="Candidates"/> it could mean.</param>
+/// <param name="Candidates">The symbols that an unbound expression could mean.</param>
 /// <remarks>
 /// Each fact that the compiler does not give is null and has no line.
 /// </remarks>
 internal sealed record ExpressionFacts(
-    string Text,
-    string Kind,
-    bool Declaration,
-    string? Type,
-    string? ConvertedType,
-    string? Nullability,
-    string? Conversion,
-    string? Constant,
+    ExtensionExpression Facts,
     SymbolItem? Symbol,
-    string? Instantiation,
-    string? UnboundReason,
-    IReadOnlyList<SymbolItem> Candidates,
-    string? Documentation
+    IReadOnlyList<SymbolItem> Candidates
 ) : ToolResult
 {
     internal override void Write(StringBuilder text, int budget)
     {
-        text.Append(Declaration ? "declaration " : "expression ").Append(Text).Append('\n');
-        AppendFact(text, "kind", Kind);
-        AppendFact(text, "type", Type);
-        AppendFact(text, "converted", ConvertedType);
-        AppendFact(text, "nullability", Nullability);
-        AppendFact(text, "conversion", Conversion);
-        AppendFact(text, "constant", Constant);
+        text.Append(Facts.Declaration ? "declaration " : "expression ")
+            .Append(Facts.Text)
+            .Append('\n');
+        AppendFact(text, "kind", Facts.Kind);
+        AppendFact(text, "type", Facts.Type);
+        AppendFact(text, "converted", Facts.ConvertedType);
+        AppendFact(text, "nullability", Facts.Nullability);
+        AppendFact(text, "conversion", Facts.Conversion);
+        AppendFact(text, "constant", Facts.Constant);
         if (Symbol is { } symbol)
         {
             AppendSymbol(text, symbol, indent: string.Empty);
-            AppendFact(text, "instantiation", Instantiation, INDENT);
-            AppendFact(text, "doc", Documentation, INDENT);
+            AppendFact(text, "instantiation", Facts.Instantiation, INDENT);
+            AppendFact(text, "doc", Facts.Documentation, INDENT);
         }
 
-        if (UnboundReason is null)
+        if (Facts.UnboundReason is null)
             return;
 
-        text.Append("no symbol: ").Append(UnboundReason).Append('\n');
+        text.Append("no symbol: ").Append(Facts.UnboundReason).Append('\n');
         foreach (var candidate in Candidates)
         {
             AppendSymbol(text, candidate, INDENT);

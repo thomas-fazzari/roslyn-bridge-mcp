@@ -135,34 +135,31 @@ internal static class InactiveBranches
         {
             var root = (await documents[0].GetSyntaxRootAsync(cancellationToken))!;
             foreach (
-                var branch in positions.GroupBy(
-                    position => SmallestChange(root, position, documents),
-                    ChangeComparer.Instance
-                )
+                var branch in positions
+                    .Select(position =>
+                        (Position: position, Change: SmallestChange(root, position, documents))
+                    )
+                    .GroupBy(entry => entry.Change.Label, StringComparer.Ordinal)
             )
             {
-                List<Document> target = skip is null
-                    ? [.. documents]
-                    :
-                    [
-                        .. documents.Where(document =>
-                            !skip.Contains((document.Id, branch.Key.Label))
-                        ),
-                    ];
-                if (target.Count == 0)
-                    continue;
-
-                var found = new InactiveSites(target, [.. branch]);
-                if (branch.Key.Symbols is not { } changes)
+                List<int> held = [.. branch.Select(entry => entry.Position)];
+                if (branch.First().Change is not { Label: { } label, Symbols: { } changes })
                 {
-                    left.Add(found);
+                    left.Add(new InactiveSites(documents, held));
                     continue;
                 }
 
-                if (branches.TryGetValue(branch.Key.Label, out var known))
+                List<Document> target = skip is null
+                    ? [.. documents]
+                    : [.. documents.Where(document => !skip.Contains((document.Id, label)))];
+                if (target.Count == 0)
+                    continue;
+
+                var found = new InactiveSites(target, held);
+                if (branches.TryGetValue(label, out var known))
                     known.Sites.Add(found);
                 else if (branches.Count < MAXIMUM_VARIANTS)
-                    branches.Add(branch.Key.Label, new Branches(changes, [found]));
+                    branches.Add(label, new Branches(changes, [found]));
                 else
                     left.Add(found);
             }
@@ -193,7 +190,10 @@ internal static class InactiveBranches
             )
             .OfType<IReadOnlyDictionary<string, bool>>()
             .MinBy(changes => changes.Count);
-        var names = (symbols ?? ImmutableDictionary<string, bool>.Empty)
+        if (symbols is null)
+            return new Change(Label: null, Symbols: null);
+
+        var names = symbols
             .OrderBy(change => change.Key, StringComparer.Ordinal)
             .Select(change => change.Value ? change.Key : $"!{change.Key}");
         return new Change(string.Join(' ', names), symbols);
@@ -273,22 +273,14 @@ internal static class InactiveBranches
         }
     }
 
-    /// <param name="Symbols">Null when no change compiles the branch.</param>
-    private readonly record struct Change(string Label, IReadOnlyDictionary<string, bool>? Symbols);
+    /// <param name="Label">Null, like the symbols, when no change compiles the branch.</param>
+    private readonly record struct Change(
+        string? Label,
+        IReadOnlyDictionary<string, bool>? Symbols
+    );
 
     private sealed record Branches(
         IReadOnlyDictionary<string, bool> Changes,
         List<InactiveSites> Sites
     );
-
-    private sealed class ChangeComparer : IEqualityComparer<Change>
-    {
-        public static ChangeComparer Instance { get; } = new();
-
-        public bool Equals(Change x, Change y) =>
-            string.Equals(x.Label, y.Label, StringComparison.Ordinal)
-            && x.Symbols is null == y.Symbols is null;
-
-        public int GetHashCode(Change obj) => StringComparer.Ordinal.GetHashCode(obj.Label);
-    }
 }

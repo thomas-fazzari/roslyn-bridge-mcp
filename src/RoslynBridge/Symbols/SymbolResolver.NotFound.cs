@@ -215,7 +215,11 @@ internal sealed partial class SymbolResolver
             .DistinctBy(match => match.Location)
             .Select(match => match.Resembling(requested, byWords))
             .OfType<Suggestion>()
-            .Order(Suggestion.Nearest)
+            .OrderBy(suggestion => suggestion.Kind)
+            .ThenBy(suggestion => suggestion.Distance)
+            .ThenBy(suggestion => suggestion.Match.Name, StringComparer.Ordinal)
+            .ThenBy(suggestion => suggestion.Match.File, WorkspaceFilePath.Order)
+            .ThenBy(suggestion => suggestion.Match.Location, SourceLocation.Order)
             .Select(suggestion => suggestion.Match.Location);
 
     private enum NameResemblance
@@ -301,30 +305,7 @@ internal sealed partial class SymbolResolver
         WorkspaceMatch Match,
         NameResemblance Kind,
         int Distance
-    )
-    {
-        public static IComparer<Suggestion> Nearest { get; } = Comparer<Suggestion>.Create(Compare);
-
-        private static int Compare(Suggestion first, Suggestion second)
-        {
-            var comparison = first.Kind.CompareTo(second.Kind);
-            if (comparison != 0)
-                return comparison;
-
-            comparison = first.Distance.CompareTo(second.Distance);
-            if (comparison != 0)
-                return comparison;
-
-            comparison = string.CompareOrdinal(first.Match.Name, second.Match.Name);
-            if (comparison != 0)
-                return comparison;
-
-            comparison = WorkspaceFilePath.Order.Compare(first.Match.File, second.Match.File);
-            return comparison != 0
-                ? comparison
-                : SourceLocation.Order.Compare(first.Match.Location, second.Match.Location);
-        }
-    }
+    );
 
     private sealed record ContainerLookup(
         SymbolName Name,

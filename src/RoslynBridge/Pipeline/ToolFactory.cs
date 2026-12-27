@@ -45,7 +45,7 @@ internal static class ToolFactory
         var options = new JsonSerializerOptions(McpJsonUtilities.DefaultOptions);
         options.Converters.Insert(
             0,
-            new JsonStringEnumConverter(namingPolicy: null, allowIntegerValues: false)
+            new JsonStringEnumConverter(JsonNamingPolicy.SnakeCaseLower, allowIntegerValues: false)
         );
         options.MakeReadOnly();
         return options;

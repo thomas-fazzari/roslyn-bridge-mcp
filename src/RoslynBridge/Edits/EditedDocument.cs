@@ -38,6 +38,16 @@ internal sealed class EditedDocument(WorkspaceFilePath path, byte[]? original)
         throwOnInvalidCharacters: true
     );
 
+    // The UTF-32 LE mark starts with the UTF-16 LE mark, so UTF-32 LE comes first
+    private static readonly Encoding[] _markedEncodings =
+    [
+        _utf32BigEndian,
+        _utf32LittleEndian,
+        _utf8,
+        _utf16LittleEndian,
+        _utf16BigEndian,
+    ];
+
     public WorkspaceFilePath Path { get; set; } = path;
 
     public WorkspaceFilePath OriginalPath { get; } = path;
@@ -148,22 +158,13 @@ internal sealed class EditedDocument(WorkspaceFilePath path, byte[]? original)
 
     private static (Encoding Encoding, int Preamble) GetEncoding(byte[] content)
     {
-        ReadOnlySpan<byte> bytes = content;
-        if (bytes.StartsWith(_utf32BigEndian.Preamble))
-            return (_utf32BigEndian, _utf32BigEndian.Preamble.Length);
+        foreach (var encoding in _markedEncodings)
+        {
+            if (content.AsSpan().StartsWith(encoding.Preamble))
+                return (encoding, encoding.Preamble.Length);
+        }
 
-        if (bytes.StartsWith(_utf32LittleEndian.Preamble))
-            return (_utf32LittleEndian, _utf32LittleEndian.Preamble.Length);
-
-        if (bytes.StartsWith(_utf8.Preamble))
-            return (_utf8, _utf8.Preamble.Length);
-
-        if (bytes.StartsWith(_utf16LittleEndian.Preamble))
-            return (_utf16LittleEndian, _utf16LittleEndian.Preamble.Length);
-
-        return bytes.StartsWith(_utf16BigEndian.Preamble)
-            ? (_utf16BigEndian, _utf16BigEndian.Preamble.Length)
-            : (_utf8, 0);
+        return (_utf8, 0);
     }
 
     private static bool SameBytes(byte[]? left, byte[]? right) =>

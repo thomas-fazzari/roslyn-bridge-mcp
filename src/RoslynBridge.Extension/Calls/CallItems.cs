@@ -19,9 +19,7 @@ internal static class CallItems
     /// Whether only source-generated documents declare the symbol, so that no item can locate it.
     /// </summary>
     public static bool IsOnlyGenerated(ISymbol declared, Solution solution) =>
-        declared.DeclaringSyntaxReferences.All(reference =>
-            solution.GetDocument(reference.SyntaxTree) is SourceGeneratedDocument
-        );
+        declared.DeclaringSyntaxReferences.All(solution.IsGenerated);
 
     /// <summary>
     /// An item that names <paramref name="shown"/> and has no location.
@@ -54,16 +52,6 @@ internal static class CallItems
         }
 
         var declaration = await reference.GetSyntaxAsync(cancellationToken);
-        var name = declared.Locations.FirstOrDefault(location =>
-            location.SourceTree == reference.SyntaxTree
-            && declaration.Span.Contains(location.SourceSpan)
-        );
-        return new CallItem(
-            shown.MemberName,
-            shown.LspKind,
-            path.ToLspUri(),
-            declaration.GetLocation().ToLspRange(),
-            (name ?? declaration.GetLocation()).ToLspRange()
-        );
+        return declared.ItemAt(declaration, path, shown);
     }
 }

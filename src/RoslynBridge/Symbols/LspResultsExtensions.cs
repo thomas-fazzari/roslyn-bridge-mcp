@@ -79,10 +79,7 @@ internal static class LspResultsExtensions
                 ?.CorrectedKind(symbol.Kind)
                 ?? symbol.Kind;
 
-            return new SymbolItem(
-                symbol.Name,
-                LspSymbolKinds.TryGetName(kind, out var kindName) ? kindName : null
-            )
+            return new SymbolItem(symbol.Name, LspSymbolKinds.Name(kind))
             {
                 // Roslyn often repeats the name as the detail
                 Detail = Distinct(symbol.Detail, symbol.Name),

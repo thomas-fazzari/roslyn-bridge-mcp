@@ -38,20 +38,6 @@ internal sealed partial class NavigateHandler
         if (naming.IsError(out var namesError, out var items))
             return namesError;
 
-        return new ExpressionFacts(
-            facts.Text,
-            facts.Kind,
-            facts.Declaration,
-            facts.Type,
-            facts.ConvertedType,
-            facts.Nullability,
-            facts.Conversion,
-            facts.Constant,
-            bound ? items[0] : null,
-            facts.Instantiation,
-            facts.UnboundReason,
-            bound ? [] : items,
-            facts.Documentation
-        );
+        return new ExpressionFacts(facts, bound ? items[0] : null, bound ? [] : items);
     }
 }

@@ -106,16 +106,10 @@ internal sealed class EditTool(
     }
 }
 
-[JsonConverter(typeof(JsonStringEnumConverter))]
 internal enum EditAction
 {
-    [JsonStringEnumMemberName("rename")]
     Rename = 0,
-
-    [JsonStringEnumMemberName("rename_file")]
     RenameFile = 1,
-
-    [JsonStringEnumMemberName("code_actions")]
     CodeActions = 2,
 }
 

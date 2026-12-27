@@ -28,7 +28,7 @@ internal sealed record SymbolDeclaration(
     public SourceLocation Location => new(new LocationFile.Workspace(File), Position);
 
     public SymbolItem ToItem() =>
-        new(Name, LspSymbolKinds.TryGetName(Kind, out var name) ? name : null)
+        new(Name, LspSymbolKinds.Name(Kind))
         {
             File = new LocationFile.Workspace(File),
             Position = Position,

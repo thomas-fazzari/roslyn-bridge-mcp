@@ -19,43 +19,37 @@ internal static class LspRequests
                 ?.Member("willRename")
                 is not null;
 
-        public async Task<Result<LspLocation[]>> DefinitionAsync(
+        public Task<Result<LspLocation[]>> DefinitionAsync(
             DocumentPosition position,
             CancellationToken cancellationToken
         ) =>
-            (
-                await connection.RequestAsync<JsonElement?>(
-                    LspMethods.TEXT_DOCUMENT_DEFINITION,
-                    LspParameters.At(position),
-                    cancellationToken
-                )
-            ).Bind(LspAnswers.ReadLocations);
+            connection.LocationsAsync(
+                LspMethods.TEXT_DOCUMENT_DEFINITION,
+                LspParameters.At(position),
+                cancellationToken
+            );
 
-        public async Task<Result<LspLocation[]>> TypeDefinitionAsync(
+        public Task<Result<LspLocation[]>> TypeDefinitionAsync(
             DocumentPosition position,
             CancellationToken cancellationToken
         ) =>
-            (
-                await connection.RequestAsync<JsonElement?>(
-                    LspMethods.TEXT_DOCUMENT_TYPE_DEFINITION,
-                    LspParameters.At(position),
-                    cancellationToken
-                )
-            ).Bind(LspAnswers.ReadLocations);
+            connection.LocationsAsync(
+                LspMethods.TEXT_DOCUMENT_TYPE_DEFINITION,
+                LspParameters.At(position),
+                cancellationToken
+            );
 
-        public async Task<Result<LspLocation[]>> ImplementationAsync(
+        public Task<Result<LspLocation[]>> ImplementationAsync(
             DocumentPosition position,
             CancellationToken cancellationToken
         ) =>
-            (
-                await connection.RequestAsync<JsonElement?>(
-                    LspMethods.TEXT_DOCUMENT_IMPLEMENTATION,
-                    LspParameters.At(position),
-                    cancellationToken
-                )
-            ).Bind(LspAnswers.ReadLocations);
+            connection.LocationsAsync(
+                LspMethods.TEXT_DOCUMENT_IMPLEMENTATION,
+                LspParameters.At(position),
+                cancellationToken
+            );
 
-        public async Task<Result<LspLocation[]>> ReferencesAsync(
+        public Task<Result<LspLocation[]>> ReferencesAsync(
             DocumentPosition position,
             bool includeDeclaration,
             CancellationToken cancellationToken
@@ -63,26 +57,22 @@ internal static class LspRequests
         {
             var parameters = LspParameters.At(position);
             parameters["context"] = new JsonObject { ["includeDeclaration"] = includeDeclaration };
-            return (
-                await connection.RequestAsync<LspLocation[]>(
-                    LspMethods.TEXT_DOCUMENT_REFERENCES,
-                    parameters,
-                    cancellationToken
-                )
-            ).Map(answer => answer ?? []);
+            return connection.ArrayAsync<LspLocation>(
+                LspMethods.TEXT_DOCUMENT_REFERENCES,
+                parameters,
+                cancellationToken
+            );
         }
 
-        public async Task<Result<LspHighlight[]>> DocumentHighlightsAsync(
+        public Task<Result<LspHighlight[]>> DocumentHighlightsAsync(
             DocumentPosition position,
             CancellationToken cancellationToken
         ) =>
-            (
-                await connection.RequestAsync<LspHighlight[]>(
-                    LspMethods.TEXT_DOCUMENT_DOCUMENT_HIGHLIGHT,
-                    LspParameters.At(position),
-                    cancellationToken
-                )
-            ).Map(answer => answer ?? []);
+            connection.ArrayAsync<LspHighlight>(
+                LspMethods.TEXT_DOCUMENT_DOCUMENT_HIGHLIGHT,
+                LspParameters.At(position),
+                cancellationToken
+            );
 
         /// <summary>
         /// Accepts markup, a marked string or an array. Empty when Roslyn has nothing to show.
@@ -99,101 +89,85 @@ internal static class LspRequests
                 )
             ).Map(LspAnswers.ReadHover);
 
-        public async Task<Result<LspSymbol[]>> DocumentSymbolsAsync(
+        public Task<Result<LspSymbol[]>> DocumentSymbolsAsync(
             string uri,
             CancellationToken cancellationToken
         ) =>
-            (
-                await connection.RequestAsync<LspSymbol[]>(
-                    LspMethods.TEXT_DOCUMENT_DOCUMENT_SYMBOL,
-                    LspParameters.Document(uri),
-                    cancellationToken
-                )
-            ).Map(answer => answer ?? []);
+            connection.ArrayAsync<LspSymbol>(
+                LspMethods.TEXT_DOCUMENT_DOCUMENT_SYMBOL,
+                LspParameters.Document(uri),
+                cancellationToken
+            );
 
-        public async Task<Result<LspSymbol[]>> WorkspaceSymbolsAsync(
+        public Task<Result<LspSymbol[]>> WorkspaceSymbolsAsync(
             string query,
             CancellationToken cancellationToken
         ) =>
-            (
-                await connection.RequestAsync<LspSymbol[]>(
-                    LspMethods.WORKSPACE_SYMBOL,
-                    new JsonObject { ["query"] = query },
-                    cancellationToken
-                )
-            ).Map(answer => answer ?? []);
+            connection.ArrayAsync<LspSymbol>(
+                LspMethods.WORKSPACE_SYMBOL,
+                new JsonObject { ["query"] = query },
+                cancellationToken
+            );
 
-        public async Task<Result<HierarchyItem[]>> PrepareCallHierarchyAsync(
+        public Task<Result<HierarchyItem[]>> PrepareCallHierarchyAsync(
             DocumentPosition position,
             CancellationToken cancellationToken
         ) =>
-            (
-                await connection.RequestAsync<JsonElement[]>(
-                    LspMethods.TEXT_DOCUMENT_PREPARE_CALL_HIERARCHY,
-                    LspParameters.At(position),
-                    cancellationToken
-                )
-            ).Bind(LspAnswers.ReadHierarchy);
+            connection.HierarchyAsync(
+                LspMethods.TEXT_DOCUMENT_PREPARE_CALL_HIERARCHY,
+                LspParameters.At(position),
+                cancellationToken
+            );
 
-        public async Task<Result<HierarchyItem[]>> PrepareTypeHierarchyAsync(
+        public Task<Result<HierarchyItem[]>> PrepareTypeHierarchyAsync(
             DocumentPosition position,
             CancellationToken cancellationToken
         ) =>
-            (
-                await connection.RequestAsync<JsonElement[]>(
-                    LspMethods.TEXT_DOCUMENT_PREPARE_TYPE_HIERARCHY,
-                    LspParameters.At(position),
-                    cancellationToken
-                )
-            ).Bind(LspAnswers.ReadHierarchy);
+            connection.HierarchyAsync(
+                LspMethods.TEXT_DOCUMENT_PREPARE_TYPE_HIERARCHY,
+                LspParameters.At(position),
+                cancellationToken
+            );
 
-        public async Task<Result<LspCall[]>> IncomingCallsAsync(
+        public Task<Result<LspCall[]>> IncomingCallsAsync(
             HierarchyItem item,
             CancellationToken cancellationToken
         ) =>
-            (
-                await connection.RequestAsync<LspCall[]>(
-                    LspMethods.CALL_HIERARCHY_INCOMING_CALLS,
-                    LspParameters.Item(item),
-                    cancellationToken
-                )
-            ).Map(answer => answer ?? []);
+            connection.ArrayAsync<LspCall>(
+                LspMethods.CALL_HIERARCHY_INCOMING_CALLS,
+                LspParameters.Item(item),
+                cancellationToken
+            );
 
-        public async Task<Result<LspCall[]>> OutgoingCallsAsync(
+        public Task<Result<LspCall[]>> OutgoingCallsAsync(
             HierarchyItem item,
             CancellationToken cancellationToken
         ) =>
-            (
-                await connection.RequestAsync<LspCall[]>(
-                    LspMethods.CALL_HIERARCHY_OUTGOING_CALLS,
-                    LspParameters.Item(item),
-                    cancellationToken
-                )
-            ).Map(answer => answer ?? []);
+            connection.ArrayAsync<LspCall>(
+                LspMethods.CALL_HIERARCHY_OUTGOING_CALLS,
+                LspParameters.Item(item),
+                cancellationToken
+            );
 
-        public async Task<Result<HierarchyItem[]>> SupertypesAsync(
+        public Task<Result<HierarchyItem[]>> SupertypesAsync(
             HierarchyItem item,
             CancellationToken cancellationToken
         ) =>
-            (
-                await connection.RequestAsync<JsonElement[]>(
-                    LspMethods.TYPE_HIERARCHY_SUPERTYPES,
-                    LspParameters.Item(item),
-                    cancellationToken
-                )
-            ).Bind(LspAnswers.ReadHierarchy);
+            connection.HierarchyAsync(
+                LspMethods.TYPE_HIERARCHY_SUPERTYPES,
+                LspParameters.Item(item),
+                cancellationToken
+            );
 
-        public async Task<Result<HierarchyItem[]>> SubtypesAsync(
+        public Task<Result<HierarchyItem[]>> SubtypesAsync(
             HierarchyItem item,
             CancellationToken cancellationToken
         ) =>
-            (
-                await connection.RequestAsync<JsonElement[]>(
-                    LspMethods.TYPE_HIERARCHY_SUBTYPES,
-                    LspParameters.Item(item),
-                    cancellationToken
-                )
-            ).Bind(LspAnswers.ReadHierarchy);
+            connection.HierarchyAsync(
+                LspMethods.TYPE_HIERARCHY_SUBTYPES,
+                LspParameters.Item(item),
+                cancellationToken
+            );
 
         /// <summary>
         /// False when Roslyn cannot rename the symbol at the position.
@@ -295,5 +269,32 @@ internal static class LspRequests
                 await connection.RequestAsync<JsonElement?>(method, parameters, cancellationToken)
             ).Bind(LspAnswers.ReadResolvedCodeAction);
         }
+
+        private async Task<Result<LspLocation[]>> LocationsAsync(
+            string method,
+            JsonObject parameters,
+            CancellationToken cancellationToken
+        ) =>
+            (
+                await connection.RequestAsync<JsonElement?>(method, parameters, cancellationToken)
+            ).Bind(LspAnswers.ReadLocations);
+
+        private async Task<Result<HierarchyItem[]>> HierarchyAsync(
+            string method,
+            JsonObject parameters,
+            CancellationToken cancellationToken
+        ) =>
+            (
+                await connection.RequestAsync<JsonElement[]>(method, parameters, cancellationToken)
+            ).Bind(LspAnswers.ReadHierarchy);
+
+        private async Task<Result<T[]>> ArrayAsync<T>(
+            string method,
+            JsonObject parameters,
+            CancellationToken cancellationToken
+        ) =>
+            (await connection.RequestAsync<T[]>(method, parameters, cancellationToken)).Map(
+                answer => answer ?? []
+            );
     }
 }

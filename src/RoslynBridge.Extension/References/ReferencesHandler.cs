@@ -57,10 +57,12 @@ internal sealed class ReferencesHandler
         CancellationToken cancellationToken
     )
     {
-        if (context.Solution.GetDocument(context.TextDocument.Id) is not { } document)
-            return _notFound;
-
-        if (await document.GetPositionAsync(message, cancellationToken) is not { } position)
+        var target = await context.FindPositionAsync(
+            message.Line,
+            message.Character,
+            cancellationToken
+        );
+        if (target is not (var document, var position))
             return _notFound;
 
         // On a literal, Roslyn lists its occurrences instead of references

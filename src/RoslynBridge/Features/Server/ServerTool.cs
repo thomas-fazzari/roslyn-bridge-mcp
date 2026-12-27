@@ -59,18 +59,10 @@ internal sealed class ServerTool(
         };
 }
 
-[JsonConverter(typeof(JsonStringEnumConverter))]
 internal enum ServerAction
 {
-    [JsonStringEnumMemberName("status")]
     Status = 0,
-
-    [JsonStringEnumMemberName("capabilities")]
     Capabilities = 1,
-
-    [JsonStringEnumMemberName("reload")]
     Reload = 2,
-
-    [JsonStringEnumMemberName("request")]
     Request = 3,
 }

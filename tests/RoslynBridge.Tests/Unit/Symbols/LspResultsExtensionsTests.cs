@@ -29,7 +29,8 @@ public sealed class LspResultsExtensionsTests
         );
 
         var result = ReadLocations(locations)
-            .ToLocations(_paths, Paging.Default, skipGenerated: false)
+            .FindLocations(_paths, skipGenerated: false)
+            .Map(found => found.Page(Paging.Default))
             .Succeeded();
 
         result.Total.Should().Be(3);
@@ -56,7 +57,8 @@ public sealed class LspResultsExtensionsTests
         );
 
         var result = ReadLocations(locations)
-            .ToLocations(_paths, new Paging(2, 0), skipGenerated: false)
+            .FindLocations(_paths, skipGenerated: false)
+            .Map(found => found.Page(new Paging(2, 0)))
             .Succeeded();
 
         result.Total.Should().Be(3);
@@ -82,7 +84,8 @@ public sealed class LspResultsExtensionsTests
         }
 
         var result = ReadLocations([location])
-            .ToLocations(_paths, Paging.Default, skipGenerated: false)
+            .FindLocations(_paths, skipGenerated: false)
+            .Map(found => found.Page(Paging.Default))
             .Succeeded();
 
         result.Total.Should().Be(1);
@@ -101,7 +104,8 @@ public sealed class LspResultsExtensionsTests
         var location = new JsonObject { ["uri"] = value, ["range"] = Range(0, 0) };
 
         var result = ReadLocations([location])
-            .ToLocations(_paths, Paging.Default, skipGenerated: false)
+            .FindLocations(_paths, skipGenerated: false)
+            .Map(found => found.Page(Paging.Default))
             .Succeeded();
 
         result
@@ -124,7 +128,8 @@ public sealed class LspResultsExtensionsTests
         );
 
         var result = ReadLocations(locations)
-            .ToLocations(_paths, Paging.Default, skipGenerated: true)
+            .FindLocations(_paths, skipGenerated: true)
+            .Map(found => found.Page(Paging.Default))
             .Succeeded();
 
         result.Total.Should().Be(1);

@@ -205,22 +205,15 @@ internal sealed record InactiveUses(
         var unbound = new List<LspLocation>();
         foreach (var site in variant.Sites)
         {
+            var text = await site.Documents[0].GetTextAsync(cancellationToken);
             foreach (var position in site.Positions)
             {
-                var located = await LocateAsync(
-                    site with
-                    {
-                        Positions = [position],
-                    },
-                    names,
-                    cancellationToken
-                );
                 if (
-                    located.Count > 0
+                    LocationAt(site, text, position, names) is { } location
                     && await IsUnboundAsync(variant, site, position, cancellationToken)
                 )
                 {
-                    unbound.AddRange(located);
+                    unbound.Add(location);
                 }
             }
         }
@@ -238,22 +231,25 @@ internal sealed record InactiveUses(
     )
     {
         var text = await site.Documents[0].GetTextAsync(cancellationToken);
-        var locations = new List<LspLocation>();
-        foreach (var position in site.Positions)
-        {
-            var span = TextSpan.FromBounds(position, WordEnd(text, position));
-            if (names.Contains(text.ToString(span), StringComparer.Ordinal))
-            {
-                locations.Add(
-                    new LspLocation(
-                        site.Documents[0].FilePath!.ToLspUri(),
-                        text.Lines.ToLspRange(span)
-                    )
-                );
-            }
-        }
+        return
+        [
+            .. site
+                .Positions.Select(position => LocationAt(site, text, position, names))
+                .OfType<LspLocation>(),
+        ];
+    }
 
-        return locations;
+    private static LspLocation? LocationAt(
+        InactiveSites site,
+        SourceText text,
+        int position,
+        IReadOnlyList<string> names
+    )
+    {
+        var span = TextSpan.FromBounds(position, WordEnd(text, position));
+        return names.Contains(text.ToString(span), StringComparer.Ordinal)
+            ? new LspLocation(site.Documents[0].FilePath!.ToLspUri(), text.Lines.ToLspRange(span))
+            : null;
     }
 
     private static async Task<ISymbol?> SameSymbolAsync(
