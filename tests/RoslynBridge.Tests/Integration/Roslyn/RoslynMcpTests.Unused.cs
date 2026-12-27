@@ -105,4 +105,177 @@ public sealed partial class RoslynMcpTests
         // Magic and Length, enum members are out of the check, and inactive code uses Dump
         unused.Should().Be("1 file checked, no unused symbols");
     }
+
+    [Fact(Explicit = true, Timeout = TEST_TIMEOUT_MILLISECONDS)]
+    public async Task KeepsExplicitInterfacePropertiesEventsAndDerivedInterfaceImplementationsAsync()
+    {
+        const string INTERFACE_FILE = "Contracts/IMemberContract.cs";
+        const string CONTRACTS_FILE = "Application/InterfaceMembers.cs";
+        const string CALLER_FILE = "Application/InterfaceMembersUse.cs";
+        var cancellationToken = TestContext.Current.CancellationToken;
+        await using var workspace = await RoslynTestWorkspace.CreateAsync(cancellationToken);
+        await workspace.WriteFileAsync(
+            INTERFACE_FILE,
+            """
+            using System;
+
+            namespace Sample.Contracts;
+
+            public interface IMemberContract
+            {
+                int Value { get; }
+                event Action? Changed;
+                void Run();
+            }
+            """
+        );
+        await workspace.WriteFileAsync(
+            CALLER_FILE,
+            """
+            namespace Sample.Application;
+
+            public static class InterfaceMembersUse
+            {
+                public static object Keep() =>
+                    (new ExplicitMemberHost(), new DerivedSatisfier(), (IRedefinedMember?)null);
+            }
+            """
+        );
+        await WriteAndAnalyzeAsync(
+            workspace,
+            CONTRACTS_FILE,
+            """
+            using System;
+            using Sample.Contracts;
+
+            namespace Sample.Application;
+
+            public interface IRedefinedMember : IMemberContract
+            {
+                int IMemberContract.Value => 1;
+                event Action? IMemberContract.Changed
+                {
+                    add { }
+                    remove { }
+                }
+            }
+
+            public sealed class ExplicitMemberHost : IMemberContract
+            {
+                int IMemberContract.Value => 1;
+                event Action? IMemberContract.Changed
+                {
+                    add { }
+                    remove { }
+                }
+                void IMemberContract.Run() { }
+            }
+
+            public class BaseSatisfier
+            {
+                public int Value => 1;
+                public event Action? Changed
+                {
+                    add { }
+                    remove { }
+                }
+                public void Run() { }
+                private void DeadHelper() { }
+            }
+
+            public sealed class DerivedSatisfier : BaseSatisfier, IMemberContract { }
+            """
+        );
+
+        var unused = await workspace.CallAsync(
+            new LspRequest
+            {
+                Action = LspAction.Symbols,
+                File = CONTRACTS_FILE,
+                Unused = true,
+            }
+        );
+
+        unused
+            .Should()
+            .Be(
+                $"""
+                {CONTRACTS_FILE}:36:18 method Sample.Application.BaseSatisfier.DeadHelper()
+                1 file checked, 1 unused symbol
+                reflection or code outside the workspace may still use a public symbol
+                """
+            );
+    }
+
+    [Fact(Explicit = true, Timeout = TEST_TIMEOUT_MILLISECONDS)]
+    public async Task ReportsTypesUsedOnlyByDeadFieldsAsync()
+    {
+        const string DEAD_FIELDS_FILE = "Application/DeadFields.cs";
+        const string LIVE_CALLER_FILE = "Application/DeadFieldsUse.cs";
+        var cancellationToken = TestContext.Current.CancellationToken;
+        await using var workspace = await RoslynTestWorkspace.CreateAsync(cancellationToken);
+        await workspace.WriteFileAsync(
+            LIVE_CALLER_FILE,
+            """
+            namespace Sample.Application;
+
+            public static class DeadFieldsUse
+            {
+                public static object Keep() => new FieldHolder().ReadLive()!;
+            }
+            """
+        );
+        await WriteAndAnalyzeAsync(
+            workspace,
+            DEAD_FIELDS_FILE,
+            """
+            namespace Sample.Application;
+
+            internal sealed class DeadFieldType { }
+            internal delegate void DeadEventHandler();
+            internal sealed class DeadPairType { }
+            internal sealed class MixedPairType { }
+
+            public sealed class FieldHolder
+            {
+                private DeadFieldType? _single;
+                private event DeadEventHandler? _event;
+                private DeadPairType? _firstDead, _secondDead;
+                private MixedPairType? _deadHalf, _liveHalf;
+
+                public object? ReadLive() => _liveHalf;
+            }
+            """
+        );
+
+        var unused = await workspace.CallAsync(
+            new LspRequest
+            {
+                Action = LspAction.Symbols,
+                File = DEAD_FIELDS_FILE,
+                Unused = true,
+            }
+        );
+
+        unused
+            .Should()
+            .Be(
+                $"""
+                {DEAD_FIELDS_FILE}:3:23 class Sample.Application.DeadFieldType
+                  via Sample.Application.FieldHolder._single
+                {DEAD_FIELDS_FILE}:4:24 class Sample.Application.DeadEventHandler()
+                  via Sample.Application.FieldHolder._event
+                {DEAD_FIELDS_FILE}:5:23 class Sample.Application.DeadPairType
+                  via Sample.Application.FieldHolder._firstDead
+                  via Sample.Application.FieldHolder._secondDead
+                {DEAD_FIELDS_FILE}:10:28 field Sample.Application.FieldHolder._single
+                {DEAD_FIELDS_FILE}:11:37 event Sample.Application.FieldHolder._event
+                {DEAD_FIELDS_FILE}:12:27 field Sample.Application.FieldHolder._firstDead
+                {DEAD_FIELDS_FILE}:12:39 field Sample.Application.FieldHolder._secondDead
+                {DEAD_FIELDS_FILE}:13:28 field Sample.Application.FieldHolder._deadHalf
+                1 file checked, 8 unused symbols
+                reflection or code outside the workspace may still use a public symbol
+                """
+            );
+    }
 }

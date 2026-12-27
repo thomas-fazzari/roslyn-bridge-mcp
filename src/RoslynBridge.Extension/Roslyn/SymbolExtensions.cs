@@ -133,18 +133,27 @@ internal static partial class SymbolExtensions
                 _ => null,
             };
 
+        /// <summary>
+        /// The interface members that this member implements on <paramref name="type"/>.
+        /// </summary>
+        public IEnumerable<ISymbol> ImplementedMembersOn(INamedTypeSymbol type)
+        {
+            if (symbol is not (IMethodSymbol or IPropertySymbol or IEventSymbol))
+                return [];
+
+            var target = symbol.OriginalDefinition.Definition;
+            return type
+                .AllInterfaces.SelectMany(contract =>
+                    symbol.WrittenNames.SelectMany(name => contract.GetMembers(name))
+                )
+                .Where(member =>
+                    type.FindImplementationForInterfaceMember(member) is { } implementation
+                    && implementation.OriginalDefinition.Definition.IsSameMember(target)
+                );
+        }
+
         private IEnumerable<ISymbol> ImplementedMembers =>
-            symbol is IMethodSymbol or IPropertySymbol or IEventSymbol
-            && symbol.ContainingType is { TypeKind: not TypeKind.Interface } type
-                ? type
-                    .AllInterfaces.SelectMany(contract =>
-                        symbol.WrittenNames.SelectMany(name => contract.GetMembers(name))
-                    )
-                    .Where(member =>
-                        type.FindImplementationForInterfaceMember(member) is { } implementation
-                        && SymbolEqualityComparer.Default.Equals(implementation.Definition, symbol)
-                    )
-                : [];
+            symbol.ContainingType is { } type ? symbol.ImplementedMembersOn(type) : [];
 
         /// <summary>
         /// The defining part of a partial member, which stands for all its parts.
@@ -254,17 +263,7 @@ internal static partial class SymbolExtensions
                 && symbol.ContainingTypes.Any(type => type.IsFrameworkType)
             );
 
-        public bool ImplementsInterfaceMember =>
-            symbol is IMethodSymbol or IPropertySymbol or IEventSymbol
-            && symbol.ContainingType is { } type
-            && type.AllInterfaces.Any(contract =>
-                contract
-                    .GetMembers(symbol.Name)
-                    .Any(member =>
-                        type.FindImplementationForInterfaceMember(member) is { } implementation
-                        && SymbolEqualityComparer.Default.Equals(implementation.Definition, symbol)
-                    )
-            );
+        public bool ImplementsInterfaceMember => symbol.ImplementedMembers.Any();
 
         public bool HasFrameworkAttribute =>
             symbol
