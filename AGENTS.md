@@ -10,7 +10,7 @@ Some clients load only this file. Read the others when they apply:
 
 ## Checks
 
-- While you work, run the tests of the code you changed: `mise run test -- --filter-class RoslynBridge.Tests.Unit.Symbols.SymbolNameTests`.
+- While you work, run the tests of the code you changed: `mise run test -- --filter-class <test class>`.
 - Run `mise run check` once at the end, or `mise run docs:check` when only Markdown changed.
 - After a change to the Roslyn session, the tools or workspace edits, also run `mise run test-integration` once. The other tests use a fake Roslyn server.
 - Run a passing check again only after a new change. Run `bench:*` tasks only for performance work or on request.
