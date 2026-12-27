@@ -198,6 +198,205 @@ public sealed partial class RoslynMcpTests
         references.Should().Be("no locations");
     }
 
+    [Fact(Explicit = true, Timeout = TEST_TIMEOUT_MILLISECONDS)]
+    public async Task ReportsSortedMultipleUnboundInactivePositionsInOneFileAsync()
+    {
+        const string UNBOUND_FILE = "Application/MultipleUnbound.cs";
+        var cancellationToken = TestContext.Current.CancellationToken;
+        await using var workspace = await RoslynTestWorkspace.CreateAsync(cancellationToken);
+        await WriteAndAnalyzeAsync(
+            workspace,
+            UNBOUND_FILE,
+            """
+            namespace Sample.Application;
+
+            public static class MultiUnbound
+            {
+                public static int Target() => 1;
+
+            #if NEVER
+                public static int First() => Missing.Target() + Missing.Target();
+                public static int Second() => Missing.Target();
+            #endif
+            }
+            """
+        );
+
+        var references = await workspace.CallAsync(
+            new LspRequest { Action = LspAction.References, Symbol = "MultiUnbound.Target" }
+        );
+
+        references
+            .Should()
+            .Be($"no locations\nunresolved in inactive code: {UNBOUND_FILE} 8:42 8:61 9:43");
+    }
+
+    [Fact(Explicit = true, Timeout = TEST_TIMEOUT_MILLISECONDS)]
+    public async Task FindsInactiveParameterUsesAcrossPartialPartsAndIndexerAccessorsAsync()
+    {
+        const string PARAMS_A = "Application/InactiveParams.PartA.cs";
+        const string PARAMS_B = "Application/InactiveParams.PartB.cs";
+        var cancellationToken = TestContext.Current.CancellationToken;
+        await using var workspace = await RoslynTestWorkspace.CreateAsync(cancellationToken);
+        await workspace.WriteFileAsync(
+            PARAMS_A,
+            """
+            namespace Sample.Application;
+
+            public sealed partial class ParamHost(int timeout)
+            {
+                public int Current => timeout;
+
+                public partial int Compute(int step);
+
+                public int this[int slot]
+                {
+                    get
+                    {
+                        var local = slot;
+                        return local;
+                    }
+                    set
+                    {
+            #if NEVER
+                        _ = slot + value + Missing.local;
+            #endif
+                    }
+                }
+            }
+            """
+        );
+        await WriteAndAnalyzeAsync(
+            workspace,
+            PARAMS_B,
+            """
+            namespace Sample.Application;
+
+            public sealed partial class ParamHost
+            {
+            #if NEVER
+                public int Delayed => timeout;
+            #endif
+
+                public partial int Compute(int step)
+                {
+            #if NEVER
+                    return step + 1;
+            #else
+                    return step;
+            #endif
+                }
+            }
+            """
+        );
+
+        var primaryCtorParam = await workspace.CallAsync(
+            await workspace.AtAsync(LspAction.References, PARAMS_A, "timeout)")
+        );
+        var partialMethodParam = await workspace.CallAsync(
+            await workspace.AtAsync(LspAction.References, PARAMS_A, "step);")
+        );
+        var indexerParam = await workspace.CallAsync(
+            await workspace.AtAsync(LspAction.References, PARAMS_A, "slot;")
+        );
+        var getterLocal = await workspace.CallAsync(
+            await workspace.AtAsync(LspAction.References, PARAMS_A, "local =")
+        );
+
+        primaryCtorParam.Should().Be($"{PARAMS_A} 5:27\n{PARAMS_B} 6:27");
+        partialMethodParam.Should().Be($"{PARAMS_B} 12:16 14:16");
+        indexerParam.Should().Be($"{PARAMS_A} 13:25 19:17");
+        getterLocal.Should().Be($"{PARAMS_A} 14:20");
+    }
+
+    [Fact(Explicit = true, Timeout = TEST_TIMEOUT_MILLISECONDS)]
+    public async Task IgnoresInactiveUsingAliasDeclarationInUnboundUsesAsync()
+    {
+        const string ALIAS_FILE = "Application/InactiveAlias.cs";
+        var cancellationToken = TestContext.Current.CancellationToken;
+        await using var workspace = await RoslynTestWorkspace.CreateAsync(cancellationToken);
+        await WriteAndAnalyzeAsync(
+            workspace,
+            ALIAS_FILE,
+            """
+            #if NEVER
+            using AliasShadow = System.String;
+            #endif
+
+            namespace Sample.Application;
+
+            internal sealed class AliasShadow { }
+            """
+        );
+
+        var references = await workspace.CallAsync(
+            new LspRequest { Action = LspAction.References, Symbol = "AliasShadow" }
+        );
+        var unused = await workspace.CallAsync(
+            new LspRequest
+            {
+                Action = LspAction.Symbols,
+                File = ALIAS_FILE,
+                Unused = true,
+            }
+        );
+
+        references.Should().Be("no locations");
+        unused.Should().Contain("class Sample.Application.AliasShadow");
+    }
+
+    [Fact(Explicit = true, Timeout = TEST_TIMEOUT_MILLISECONDS)]
+    public async Task FindsInactiveCallersFromAPartialImplementationThroughItsInterfaceAsync()
+    {
+        const string CONTRACT_PING_FILE = "Contracts/PartialPing.cs";
+        const string PARTIAL_IMPL_FILE = "Application/PartialPinger.cs";
+        var cancellationToken = TestContext.Current.CancellationToken;
+        await using var workspace = await RoslynTestWorkspace.CreateAsync(cancellationToken);
+        await workspace.WriteFileAsync(
+            CONTRACT_PING_FILE,
+            """
+            namespace Sample.Contracts;
+
+            public interface IPing
+            {
+                int Ping();
+            }
+
+            public static class InactivePartialCaller
+            {
+            #if NEVER
+                public static int Call(IPing target) => target.Ping();
+            #endif
+            }
+            """
+        );
+        await WriteAndAnalyzeAsync(
+            workspace,
+            PARTIAL_IMPL_FILE,
+            """
+            using Sample.Contracts;
+
+            namespace Sample.Application;
+
+            public sealed partial class PartialPinger : IPing
+            {
+                public partial int Ping();
+            }
+
+            public sealed partial class PartialPinger
+            {
+                public partial int Ping() => 1;
+            }
+            """
+        );
+
+        var callers = await workspace.CallAsync(
+            await workspace.AtAsync(LspAction.Callers, PARTIAL_IMPL_FILE, "Ping() => 1;")
+        );
+
+        callers.Should().Contain("InactivePartialCaller.Call(IPing)");
+    }
+
     private static Task<RoslynTestWorkspace> FrameworksAsync(CancellationToken cancellationToken) =>
         RoslynTestWorkspace.CreateAsync(
             cancellationToken,

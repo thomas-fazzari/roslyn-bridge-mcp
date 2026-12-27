@@ -3,6 +3,7 @@
 
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
+using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Microsoft.CodeAnalysis.FindSymbols;
 using Microsoft.CodeAnalysis.Text;
 
@@ -38,17 +39,17 @@ internal sealed record InactiveUses(
             return new InactiveUses([], []);
 
         // A use through a base member can stand in a project that does not see the symbol
-        var bases = symbol
-            .BaseMembers.Select(member =>
-                solution.GetProject(member.ContainingAssembly, cancellationToken)
-            )
-            .OfType<Project>()
-            .DistinctBy(project => project.Id);
         var sites = await InactiveBranches.NamingAsync(
             newName is null ? written : [.. written, newName],
             solution
                 .ProjectsThatSee(declaring)
-                .Concat(bases.SelectMany(project => solution.ProjectsThatSee(project)))
+                .Concat(
+                    solution.ProjectsThatSee(
+                        symbol.BaseMembers,
+                        cancellationToken,
+                        includeExternal: false
+                    )
+                )
                 .DistinctBy(project => project.Id),
             cancellationToken
         );
@@ -114,7 +115,7 @@ internal sealed record InactiveUses(
                     }
                     or IMethodSymbol { MethodKind: MethodKind.LocalFunction }
                 )
-            || symbol.ContainingSymbol.DeclaringSyntaxReferences is not [_, ..] scopes
+            || ScopeReferences(symbol, cancellationToken) is not [_, ..] scopes
         )
         {
             return sites;
@@ -142,6 +143,33 @@ internal sealed record InactiveUses(
         }
 
         return kept;
+    }
+
+    private static List<SyntaxReference> ScopeReferences(
+        ISymbol symbol,
+        CancellationToken cancellationToken
+    )
+    {
+        var owner =
+            symbol is IParameterSymbol
+            && symbol.ContainingSymbol is IMethodSymbol { AssociatedSymbol: { } associated }
+                ? associated
+                : symbol.ContainingSymbol;
+
+        if (
+            owner is IMethodSymbol { MethodKind: MethodKind.Constructor } constructor
+            && constructor.DeclaringSyntaxReferences.Any(reference =>
+                reference.GetSyntax(cancellationToken) is TypeDeclarationSyntax
+            )
+        )
+        {
+            return [.. constructor.ContainingType.DeclaringSyntaxReferences];
+        }
+
+        var definition = owner.Definition;
+        return definition.Implementation is { } implementation
+            ? [.. definition.DeclaringSyntaxReferences, .. implementation.DeclaringSyntaxReferences]
+            : [.. definition.DeclaringSyntaxReferences];
     }
 
     private static bool IsArgumentName(SourceText text, int position)
@@ -260,14 +288,15 @@ internal sealed record InactiveUses(
         }
 
         // Another branch can declare the symbol, and code outside the solution keeps its own declaration
+        if (symbol is ILocalSymbol or IParameterSymbol or IRangeVariableSymbol or IAliasSymbol)
+            return null;
+
         var compilation = await variant
             .GetProject(project.Id)!
             .GetCompilationAsync(cancellationToken);
-        return symbol is ILocalSymbol or IParameterSymbol or IRangeVariableSymbol or IAliasSymbol
-            ? null
-            : SymbolFinder
-                .FindSimilarSymbols(symbol, compilation!, cancellationToken)
-                .FirstOrDefault();
+        return SymbolFinder
+            .FindSimilarSymbols(symbol, compilation!, cancellationToken)
+            .FirstOrDefault();
     }
 
     // A name in a comment or a string is not code, and a name bound to another symbol is not a use
@@ -291,10 +320,17 @@ internal sealed record InactiveUses(
                 return false;
 
             var model = (await document.GetSemanticModelAsync(cancellationToken))!;
+            var declaration = parent
+                is IdentifierNameSyntax
+                {
+                    Parent: NameEqualsSyntax { Parent: UsingDirectiveSyntax directive },
+                }
+                ? directive
+                : parent;
             if (
                 model.GetSymbolInfo(parent, cancellationToken)
                     is not { Symbol: null, CandidateSymbols: [] }
-                || model.GetDeclaredSymbol(parent, cancellationToken) is not null
+                || model.GetDeclaredSymbol(declaration, cancellationToken) is not null
             )
             {
                 return false;

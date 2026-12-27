@@ -79,6 +79,9 @@ internal sealed class UnusedHandler
         var skipped = 0;
         // A framework reaches an attributed member or an entry point through its types
         var reached = new HashSet<DeclarationKey>();
+        var derivedByType = new Dictionary<INamedTypeSymbol, ImmutableArray<INamedTypeSymbol>>(
+            SymbolEqualityComparer.Default
+        );
         foreach (var project in solution.Projects)
         {
             var documents = project
@@ -124,6 +127,12 @@ internal sealed class UnusedHandler
                         isEntryPoint
                         || !symbol.CanBeUnused
                         || !IsDeclaredIn(symbol, files, sources)
+                        || await ImplementsInterfaceInDerivedAsync(
+                            symbol,
+                            solution,
+                            derivedByType,
+                            cancellationToken
+                        )
                     )
                     {
                         continue;
@@ -143,6 +152,39 @@ internal sealed class UnusedHandler
 
         List<Candidate> kept = [.. found.Where(candidate => !reached.Contains(candidate.Key))];
         return new Scan(kept, skipped + found.Count - kept.Count, matched);
+    }
+
+    private static async Task<bool> ImplementsInterfaceInDerivedAsync(
+        ISymbol symbol,
+        Solution solution,
+        Dictionary<INamedTypeSymbol, ImmutableArray<INamedTypeSymbol>> derivedByType,
+        CancellationToken cancellationToken
+    )
+    {
+        if (
+            symbol is not (IMethodSymbol or IPropertySymbol or IEventSymbol)
+            || symbol.IsStatic
+            || symbol.DeclaredAccessibility is not Accessibility.Public
+            || symbol.ContainingType is not { TypeKind: TypeKind.Class, IsSealed: false } type
+        )
+        {
+            return false;
+        }
+
+        if (!derivedByType.TryGetValue(type, out var derivedTypes))
+        {
+            derivedTypes =
+            [
+                .. await SymbolFinder.FindDerivedClassesAsync(
+                    type,
+                    solution,
+                    cancellationToken: cancellationToken
+                ),
+            ];
+            derivedByType.Add(type, derivedTypes);
+        }
+
+        return derivedTypes.Any(derived => symbol.ImplementedMembersOn(derived).Any());
     }
 
     // A partial type whose other parts are not requested may be used through them
@@ -238,17 +280,21 @@ internal sealed class UnusedHandler
             }
 
             // Owners are declared in the requested files, so a use elsewhere needs no semantic model
-            var owners =
+            IReadOnlyList<IReadOnlyList<int>> ownerGroups =
                 document.FilePath is { } path
                 && search.Files.Contains(path)
                 && await document.GetSemanticModelAsync(cancellationToken) is { } model
-                    ? Owners(token, model, search.Indexes, cancellationToken)
-                    : [];
-            if (!owners.Contains(search.Index))
+                    ? OwnerGroups(token, model, search.Indexes, cancellationToken)
+                    :
+                    [
+                        [],
+                    ];
+            var fromTests =
+                !search.Candidate.IsTest && search.TestProjects.Contains(document.Project.Id);
+            foreach (var owners in ownerGroups)
             {
-                var fromTests =
-                    !search.Candidate.IsTest && search.TestProjects.Contains(document.Project.Id);
-                uses.Add(new Use(owners, fromTests));
+                if (!owners.Contains(search.Index))
+                    uses.Add(new Use(owners, fromTests));
             }
         }
 
@@ -365,19 +411,39 @@ internal sealed class UnusedHandler
     private static bool IsLive(Use use, bool[] dead) => use.Owners.All(owner => !dead[owner]);
 
     /// <summary>
-    /// The candidates whose declaration holds the reference, innermost first.
+    /// The candidate owner chains whose declaration holds the reference, innermost first.
     /// </summary>
-    private static List<int> Owners(
+    private static List<List<int>> OwnerGroups(
         SyntaxToken token,
         SemanticModel model,
         Dictionary<DeclarationKey, int> indexes,
         CancellationToken cancellationToken
     )
     {
-        var owners = new List<int>();
         var declaration = token
             .Parent?.AncestorsAndSelf()
-            .FirstOrDefault(node => node.IsDeclaration);
+            .FirstOrDefault(node => node.IsDeclaration || node is BaseFieldDeclarationSyntax);
+        if (declaration is BaseFieldDeclarationSyntax { Declaration.Variables.Count: > 0 } field)
+        {
+            return
+            [
+                .. field.Declaration.Variables.Select(variable =>
+                    OwnersOf(variable, model, indexes, cancellationToken)
+                ),
+            ];
+        }
+
+        return [OwnersOf(declaration, model, indexes, cancellationToken)];
+    }
+
+    private static List<int> OwnersOf(
+        SyntaxNode? declaration,
+        SemanticModel model,
+        Dictionary<DeclarationKey, int> indexes,
+        CancellationToken cancellationToken
+    )
+    {
+        var owners = new List<int>();
         for (
             var symbol = declaration is null
                 ? null

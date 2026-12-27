@@ -19,12 +19,12 @@ internal static class InactiveLocations
                     .GroupBy(
                         location =>
                             paths.TryGetWorkspaceFile(location.Uri!)?.RelativePath ?? location.Uri!,
-                        location => location.Range!.Value.Start.OneBased,
+                        location => location.Range!.Value.Start,
                         StringComparer.Ordinal
                     )
                     .OrderBy(file => file.Key, StringComparer.Ordinal)
                     .Select(file =>
-                        $"{file.Key} {string.Join(' ', file.Distinct().Order().Select(ResultText.Position))}"
+                        $"{file.Key} {string.Join(' ', file.Distinct().Order().Select(position => ResultText.Position(position.OneBased)))}"
                     ),
             ];
     }
