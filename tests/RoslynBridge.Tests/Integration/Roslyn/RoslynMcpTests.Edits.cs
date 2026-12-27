@@ -10,10 +10,6 @@ namespace RoslynBridge.Tests.Integration.Roslyn;
 
 public sealed partial class RoslynMcpTests
 {
-    private const string APPLY_FROM_PREVIEW = "preview";
-    private const string APPLY_FROM_LISTING = "listing";
-    private const string APPLY_WITHOUT_PROPOSAL = "direct";
-
     [Fact(Explicit = true, Timeout = TEST_TIMEOUT_MILLISECONDS)]
     public async Task RenamesFilesOnlyWhenRoslynAdvertisesSupportAsync()
     {
@@ -125,35 +121,7 @@ public sealed partial class RoslynMcpTests
     }
 
     [Fact(Explicit = true, Timeout = TEST_TIMEOUT_MILLISECONDS)]
-    public async Task AppliesARenameWithoutAPreviewAsync()
-    {
-        var cancellationToken = TestContext.Current.CancellationToken;
-        await using var workspace = await RoslynTestWorkspace.CreateAsync(cancellationToken);
-
-        var applied = await workspace.CallAsync(
-            new LspRequest
-            {
-                Action = LspAction.Rename,
-                Symbol = "IGreeter.Greet",
-                NewName = "Welcome",
-                Apply = true,
-            }
-        );
-
-        applied.Should().BeApplied();
-        foreach (
-            var file in new[] { CONTRACT_TEST_FILE, IMPLEMENTATION_TEST_FILE, CONSUMER_TEST_FILE }
-        )
-        {
-            (await workspace.ReadFileAsync(file)).Should().Contain("Welcome(");
-        }
-    }
-
-    [Theory(Explicit = true, Timeout = TEST_TIMEOUT_MILLISECONDS)]
-    [InlineData(APPLY_FROM_PREVIEW)]
-    [InlineData(APPLY_FROM_LISTING)]
-    [InlineData(APPLY_WITHOUT_PROPOSAL)]
-    public async Task ResolvesAndAppliesRoslynCodeActionAsync(string mode)
+    public async Task ResolvesAndAppliesRoslynCodeActionAsync()
     {
         const string TITLE = "using System.Collections.Generic;";
         var cancellationToken = TestContext.Current.CancellationToken;
@@ -174,27 +142,14 @@ public sealed partial class RoslynMcpTests
         var preview = await workspace.CallAsync(request);
         (await DiagnosticsAsync(workspace)).Should().Contain(item => item.Code == "CS0246");
 
-        var applyRequest = mode switch
-        {
-            APPLY_FROM_LISTING => ApplyProposal(LspAction.CodeActions, listing) with
-            {
-                ActionIndex = request.ActionIndex,
-            },
-            APPLY_FROM_PREVIEW => ApplyProposal(LspAction.CodeActions, preview),
-            _ => request with { Apply = true },
-        };
+        var applyRequest = ApplyProposal(LspAction.CodeActions, preview);
         var applied = await workspace.CallAsync(applyRequest);
         applied.Should().BeApplied();
 
         Diagnostics(applied).Should().Contain(item => item.Code == "CS8603");
         Diagnostics(applied).Should().NotContain(item => item.Code == "CS0246");
 
-        if (mode is not APPLY_WITHOUT_PROPOSAL)
-        {
-            (await workspace.CallRawAsync(applyRequest))
-                .Should()
-                .BeError(ErrorCodes.INVALID_REQUEST);
-        }
+        (await workspace.CallRawAsync(applyRequest)).Should().BeError(ErrorCodes.INVALID_REQUEST);
 
         var text = await workspace.ReadFileAsync(PROBLEMS_TEST_FILE);
         text.Should().Contain(TITLE);

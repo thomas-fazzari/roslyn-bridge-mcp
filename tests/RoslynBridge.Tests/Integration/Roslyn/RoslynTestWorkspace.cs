@@ -65,7 +65,8 @@ internal sealed class RoslynTestWorkspace : IAsyncDisposable
         }
     }
 
-    public string FilePath(string relativePath) => Path.Combine(_directory.FullName, relativePath);
+    public string FilePath(string relativePath) =>
+        Path.GetFullPath(relativePath, _directory.FullName);
 
     public Task<string> ReadFileAsync(string relativePath) =>
         File.ReadAllTextAsync(FilePath(relativePath), _cancellationToken);

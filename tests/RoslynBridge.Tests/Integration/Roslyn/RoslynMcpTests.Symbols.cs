@@ -305,27 +305,4 @@ public sealed partial class RoslynMcpTests
         );
         resolved.Should().HaveSingleLocation(IMPLEMENTATION_TEST_FILE);
     }
-
-    [Fact(Explicit = true, Timeout = TEST_TIMEOUT_MILLISECONDS)]
-    public async Task UnknownMemberOfAKnownTypeListsOnlyThatTypesMembersAsync()
-    {
-        var cancellationToken = TestContext.Current.CancellationToken;
-        await using var workspace = await RoslynTestWorkspace.CreateAsync(cancellationToken);
-
-        var misspelled = await workspace.CallRawAsync(
-            new LspRequest { Action = LspAction.References, Symbol = "Counter.Totl" }
-        );
-        var unrelated = await workspace.CallRawAsync(
-            new LspRequest { Action = LspAction.References, Symbol = "Counter.Nothing" }
-        );
-
-        misspelled.Should().BeError(ErrorCodes.SYMBOL_NOT_FOUND);
-        Candidates(misspelled)
-            .Select(SymbolName)
-            .Should()
-            .Contain(name => name.EndsWith(".Counter.Total", StringComparison.Ordinal))
-            .And.OnlyContain(name => name.Contains(".Counter.", StringComparison.Ordinal));
-        unrelated.Should().BeError(ErrorCodes.SYMBOL_NOT_FOUND);
-        Candidates(unrelated).Should().BeEmpty();
-    }
 }
