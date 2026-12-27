@@ -180,7 +180,6 @@ internal static class ErrorCodes
     internal const string LSP = "lsp_error";
     internal const string IO = "io_error";
     internal const string RESULT_TOO_LARGE = "result_too_large";
-    internal const string INTERNAL = "internal_error";
     internal const string SYMBOL_NOT_FOUND = "symbol_not_found";
     internal const string AMBIGUOUS_SYMBOL = "ambiguous_symbol";
     internal const string AMBIGUOUS_FILE = "ambiguous_file";

@@ -26,13 +26,19 @@ internal sealed record BulkNavigateRequest(
     public override CallPolicy Policy => new(LspAction.Bulk);
 
     public static Result<BulkNavigateRequest> From(
-        IReadOnlyList<BulkQuery> queries,
+        IReadOnlyList<BulkQuery?>? queries,
         bool context,
         Paging page
-    ) =>
-        queries is { Count: < 1 or > MAXIMUM_QUERIES }
-            ? ToolError.InvalidRequest($"Send between 1 and {MAXIMUM_QUERIES} queries.")
-            : new BulkNavigateRequest(queries, context, page);
+    )
+    {
+        if (queries is not { Count: >= 1 and <= MAXIMUM_QUERIES })
+            return ToolError.InvalidRequest($"Send between 1 and {MAXIMUM_QUERIES} queries.");
+
+        if (queries.Any(static query => query is null))
+            return ToolError.InvalidRequest("Each bulk_navigate query must be an object.");
+
+        return new BulkNavigateRequest([.. queries.OfType<BulkQuery>()], context, page);
+    }
 
     public override BulkNavigateRequest WithFiles(FileResolver resolve) =>
         this with

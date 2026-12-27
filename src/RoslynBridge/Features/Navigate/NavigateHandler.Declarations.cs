@@ -185,13 +185,13 @@ internal sealed partial class NavigateHandler
         if (
             item.Uri is not { } uri
             || paths.TryGetWorkspaceFile(uri) is not { } file
-            || item.SelectionRange?.Start.OneBased.Line is not { } line
+            || item.SelectionRange?.Start.OneBased is not { } position
         )
         {
             return new List<SymbolDeclaration>();
         }
 
-        var declared = await resolver.DeclarationAtAsync(file, line, cancellationToken);
+        var declared = await resolver.TypeDeclarationAtAsync(file, position, cancellationToken);
         if (declared.IsError(out var declarationError, out var declaration))
             return declarationError;
 
@@ -224,7 +224,11 @@ internal sealed partial class NavigateHandler
                 request.Lookup.PrefersTypes,
                 cancellationToken
             ),
-            DeclarationLine line => await DeclarationAtAsync(line, cancellationToken),
+            DeclarationLine line => await DeclarationAtAsync(
+                line,
+                request.Lookup.PrefersTypes,
+                cancellationToken
+            ),
             SymbolAt or ResolvedAt => throw new UnreachableException(
                 "Source and members take a declaration line."
             ),
@@ -232,13 +236,19 @@ internal sealed partial class NavigateHandler
 
     private async Task<Result<List<SymbolDeclaration>>> DeclarationAtAsync(
         DeclarationLine target,
+        bool preferTypes,
         CancellationToken cancellationToken
     )
     {
         if (paths.Resolve(target.File).IsError(out var error, out var file))
             return error;
 
-        var declared = await resolver.DeclarationAtAsync(file, target.Line, cancellationToken);
+        var declared = await resolver.DeclarationAtAsync(
+            file,
+            target.Line,
+            cancellationToken,
+            preferTypes
+        );
         return declared switch
         {
             ToolError declarationError => declarationError,

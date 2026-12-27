@@ -156,14 +156,58 @@ internal sealed partial class SymbolResolver(RoslynSession session, WorkspacePat
     public async Task<Result<SymbolDeclaration?>> DeclarationAtAsync(
         WorkspaceFilePath file,
         int line,
+        CancellationToken cancellationToken,
+        bool preferTypes = false
+    ) =>
+        (await DocumentSymbolsAsync([file], cancellationToken)).Map(documents =>
+            Innermost(Declarations(documents), line, preferTypes)
+        );
+
+    /// <summary>
+    /// Returns the type declaration at <paramref name="position"/>, falling back to the innermost type containing its line.
+    /// </summary>
+    public async Task<Result<SymbolDeclaration?>> TypeDeclarationAtAsync(
+        WorkspaceFilePath file,
+        SourcePosition position,
         CancellationToken cancellationToken
     ) =>
         (await DocumentSymbolsAsync([file], cancellationToken)).Map(documents =>
-            Declarations(documents)
+        {
+            List<DeclaredSymbol> types =
+            [
+                .. Declarations(documents)
+                    .Where(declared => LspSymbolKinds.IsType(declared.Declaration.Kind)),
+            ];
+            return types
+                .Where(declared => declared.Declaration.Position == position)
                 .Select(declared => declared.Declaration)
-                .Where(declaration => declaration.FirstLine <= line && line <= declaration.LastLine)
-                .MinBy(declaration => declaration.LastLine - declaration.FirstLine)
-        );
+                .FirstOrDefault()
+                ?? Innermost(types, position.Line);
+        });
+
+    private static SymbolDeclaration? Innermost(
+        IEnumerable<DeclaredSymbol> declarations,
+        int line,
+        bool preferTypes = false
+    )
+    {
+        var ordered = declarations
+            .Where(declared =>
+                declared.Declaration.FirstLine <= line && line <= declared.Declaration.LastLine
+            )
+            .OrderBy(declared => declared.Declaration.LastLine - declared.Declaration.FirstLine);
+        if (preferTypes)
+        {
+            ordered = ordered.ThenByDescending(declared =>
+                LspSymbolKinds.IsType(declared.Declaration.Kind)
+            );
+        }
+
+        return ordered
+            .ThenByDescending(declared => declared.Depth)
+            .Select(declared => declared.Declaration)
+            .FirstOrDefault();
+    }
 
     /// <summary>
     /// Members of extension blocks count as the type's own.
@@ -340,7 +384,13 @@ internal sealed partial class SymbolResolver(RoslynSession session, WorkspacePat
         IEnumerable<(WorkspaceFilePath File, LspSymbol[] Symbols)> documents
     ) =>
         documents.SelectMany(document =>
-            Declarations(document.Symbols, document.File, container: null, containerDisplay: null)
+            Declarations(
+                document.Symbols,
+                document.File,
+                container: null,
+                containerDisplay: null,
+                depth: 0
+            )
         );
 
     // Namespaces only qualify their members, so they are not declarations here
@@ -348,7 +398,8 @@ internal sealed partial class SymbolResolver(RoslynSession session, WorkspacePat
         LspSymbol[] symbols,
         WorkspaceFilePath file,
         SymbolName? container,
-        string? containerDisplay
+        string? containerDisplay,
+        int depth
     )
     {
         foreach (var symbol in symbols)
@@ -364,7 +415,9 @@ internal sealed partial class SymbolResolver(RoslynSession session, WorkspacePat
             // Members of an extension block are named as members of its enclosing class
             if (IsExtensionBlock(member, kind))
             {
-                foreach (var declared in Declarations(children, file, container, containerDisplay))
+                foreach (
+                    var declared in Declarations(children, file, container, containerDisplay, depth)
+                )
                 {
                     yield return declared;
                 }
@@ -384,6 +437,7 @@ internal sealed partial class SymbolResolver(RoslynSession session, WorkspacePat
                 yield return new DeclaredSymbol(
                     name,
                     name.IsCtor,
+                    depth,
                     new SymbolDeclaration(
                         display,
                         rawName.Trim(),
@@ -407,7 +461,8 @@ internal sealed partial class SymbolResolver(RoslynSession session, WorkspacePat
                     {
                         Parameters = null,
                     },
-                    SymbolName.WithoutParameters(display)
+                    SymbolName.WithoutParameters(display),
+                    depth + 1
                 )
             )
             {
@@ -531,6 +586,7 @@ internal sealed partial class SymbolResolver(RoslynSession session, WorkspacePat
     private readonly record struct DeclaredSymbol(
         SymbolName Name,
         bool IsConstructor,
+        int Depth,
         SymbolDeclaration Declaration
     );
 }

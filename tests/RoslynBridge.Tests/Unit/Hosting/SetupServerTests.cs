@@ -57,6 +57,16 @@ public sealed class SetupServerTests : TempWorkspaceTests
         _output.ToString().Should().Contain(Setup.ServerVersion);
     }
 
+    [Fact]
+    public void FailedUpdateDoesNotFallBackToTheExistingServer()
+    {
+        InstallGlobalTool(OLDER_VERSION);
+
+        FindOrInstall(exitCode: 1).Should().BeNull();
+        _commands.Should().ContainSingle();
+        _output.ToString().Should().Contain("exit code 1");
+    }
+
     protected override void Dispose(bool disposing)
     {
         if (disposing)
@@ -65,7 +75,7 @@ public sealed class SetupServerTests : TempWorkspaceTests
         base.Dispose(disposing);
     }
 
-    private string? FindOrInstall() =>
+    private string? FindOrInstall(int exitCode = 0) =>
         Setup.FindOrInstallServer(
             new RoslynLocator(
                 name => _environment.GetValueOrDefault(name),
@@ -74,7 +84,11 @@ public sealed class SetupServerTests : TempWorkspaceTests
             ),
             Path.Combine(Root, "dotnet"),
             _output,
-            _commands.Add
+            command =>
+            {
+                _commands.Add(command);
+                return exitCode;
+            }
         );
 
     private string InstallGlobalTool(string version)

@@ -46,13 +46,15 @@ internal sealed partial class RoslynDocuments(
     public void StopWatching() => _workspaceFiles.Dispose();
 
     /// <summary>
-    /// Records the files that Roslyn has after loading the workspace.
+    /// Records the baseline files before Roslyn loads the workspace.
     /// </summary>
     /// <returns>The number of files.</returns>
     public Result<int> LoadFiles(CancellationToken cancellationToken) =>
         _workspaceFiles.Load(cancellationToken) is ToolError error
             ? error
             : _workspaceFiles.Files.Count;
+
+    public void RequestScan() => _workspaceFiles.RequestScan();
 
     /// <inheritdoc cref="WorkspaceFileTracker.IsCreated"/>
     public bool IsCreated(WorkspaceFilePath file) => _workspaceFiles.IsCreated(file);
@@ -182,39 +184,57 @@ internal sealed partial class RoslynDocuments(
         CancellationToken cancellationToken
     )
     {
-        if (paths.Recheck(path, listings) is ToolError linkError)
-            return linkError;
-
         if (!WorkspacePaths.IsCSharpFile(path))
             return ToolError.InvalidRequest($"Only C# files can be opened: {path.RelativePath}");
-
-        if (FileStamp.Read(path) is not { } stamp)
-            return ToolError.InvalidRequest($"The file does not exist: {path.RelativePath}");
 
         var uri = path.ToUri();
         if (_documents.TryGetValue(path, out var open))
         {
+            if (paths.Recheck(path, listings) is ToolError linkError)
+                return linkError;
+
+            if (FileStamp.Read(path) is null)
+                return ToolError.InvalidRequest($"The file does not exist: {path.RelativePath}");
+
             // Least recently used documents close first, so callers can keep a batch open
             _openedOrder.Remove(open.Node);
             _openedOrder.AddLast(open.Node);
             return uri;
         }
 
+        return await ReadLocalDocumentAsync(path, listings, cancellationToken) switch
+        {
+            LocalDocument.Ready(var stamp, var text) => await SendDidOpenAsync(
+                path,
+                uri,
+                stamp,
+                text,
+                cancellationToken
+            )
+                is ToolError openError
+                ? openError
+                : uri,
+            LocalDocument.Missing => ToolError.InvalidRequest(
+                $"The file does not exist: {path.RelativePath}"
+            ),
+            LocalDocument.Oversized => _oversizedDocument,
+            LocalDocument.Unreadable(var error) => error,
+        };
+    }
+
+    private async Task<Result> SendDidOpenAsync(
+        WorkspaceFilePath path,
+        string uri,
+        FileStamp stamp,
+        string text,
+        CancellationToken cancellationToken
+    )
+    {
         if (_documents.Count >= MAXIMUM_OPEN_DOCUMENTS)
         {
             var closed = await CloseAsync(_openedOrder.First!.Value, cancellationToken);
             if (closed is ToolError closeError)
                 return closeError;
-        }
-
-        if (
-            (await ReadDocumentAsync(path, cancellationToken)).IsError(
-                out var readError,
-                out var text
-            )
-        )
-        {
-            return readError;
         }
 
         var opened = await rpc.NotifyAsync(
@@ -239,7 +259,7 @@ internal sealed partial class RoslynDocuments(
             new OpenDocument(text, INITIAL_DOCUMENT_VERSION, _openedOrder.AddLast(path), stamp)
         );
 
-        return uri;
+        return Result.Success;
     }
 
     private async Task<Result> SynchronizeAllAsync(CancellationToken cancellationToken)
@@ -255,8 +275,24 @@ internal sealed partial class RoslynDocuments(
         return await _workspaceFiles.SynchronizeAsync(SendFileChangesAsync, cancellationToken);
     }
 
-    private static async Task<Result<string>> ReadDocumentAsync(
+    private async Task<LocalDocument> ReadLocalDocumentAsync(
         WorkspaceFilePath path,
+        FolderListings listings,
+        CancellationToken cancellationToken
+    )
+    {
+        if (paths.Recheck(path, listings) is ToolError linkError)
+            return new LocalDocument.Unreadable(linkError);
+
+        if (FileStamp.Read(path) is not { } stamp)
+            return LocalDocument.Missing.Instance;
+
+        return await ReadDocumentAsync(path, stamp, cancellationToken);
+    }
+
+    private static async Task<LocalDocument> ReadDocumentAsync(
+        WorkspaceFilePath path,
+        FileStamp stamp,
         CancellationToken cancellationToken
     )
     {
@@ -286,17 +322,22 @@ internal sealed partial class RoslynDocuments(
             {
                 var count = await reader.ReadAsync(buffer, cancellationToken);
                 if (count == 0)
-                    return builder.ToString();
+                    return new LocalDocument.Ready(stamp, builder.ToString());
 
                 if (builder.Length + count > MAXIMUM_DOCUMENT_CHARACTERS)
-                    return _oversizedDocument;
+                    return LocalDocument.Oversized.Instance;
 
                 builder.Append(buffer, 0, count);
             }
         }
+        catch (Exception exception)
+            when (exception is FileNotFoundException or DirectoryNotFoundException)
+        {
+            return LocalDocument.Missing.Instance;
+        }
         catch (Exception exception) when (ToolError.IsIo(exception))
         {
-            return ToolError.Io(exception.Message);
+            return new LocalDocument.Unreadable(ToolError.Io(exception.Message));
         }
     }
 
@@ -312,21 +353,48 @@ internal sealed partial class RoslynDocuments(
         if (stamp == document.Stamp)
             return Result.Success;
 
-        if (
-            (await ReadDocumentAsync(path, cancellationToken)).IsError(
-                out var readError,
-                out var text
-            )
-        )
+        return await ReadDocumentAsync(path, stamp, cancellationToken) switch
         {
-            if (!IsOversized(readError))
-                return readError;
+            LocalDocument.Missing => await CloseAsync(path, cancellationToken),
+            LocalDocument.Oversized => await CloseSkippedAsync(
+                path,
+                () => LogOversizedDocument(logger, path.FullPath),
+                cancellationToken
+            ),
+            LocalDocument.Unreadable(var error) => await CloseSkippedAsync(
+                path,
+                () => LogUnreadableDocument(logger, path.FullPath, error.Message),
+                cancellationToken
+            ),
+            LocalDocument.Ready(_, var text) => await SendDidChangeAsync(
+                path,
+                document,
+                stamp,
+                text,
+                cancellationToken
+            ),
+        };
+    }
 
-            // Roslyn reads the file from disk once the document closes
-            LogOversizedDocument(logger, path.FullPath);
-            return await CloseAsync(path, cancellationToken);
-        }
+    private Task<Result> CloseSkippedAsync(
+        WorkspaceFilePath path,
+        Action log,
+        CancellationToken cancellationToken
+    )
+    {
+        // Roslyn reads the file from disk once the document closes
+        log();
+        return CloseAsync(path, cancellationToken);
+    }
 
+    private async Task<Result> SendDidChangeAsync(
+        WorkspaceFilePath path,
+        OpenDocument document,
+        FileStamp stamp,
+        string text,
+        CancellationToken cancellationToken
+    )
+    {
         if (string.Equals(document.Text, text, StringComparison.Ordinal))
         {
             _documents[path] = document with { Stamp = stamp };
@@ -345,7 +413,9 @@ internal sealed partial class RoslynDocuments(
             cancellationToken
         );
         if (changed is not ToolError)
+        {
             _documents[path] = document with { Text = text, Version = version, Stamp = stamp };
+        }
 
         return changed;
     }
@@ -359,17 +429,32 @@ internal sealed partial class RoslynDocuments(
             return Result.Success;
 
         // Opening the document sends its saved text in order, unlike asynchronous watched-file notifications
-        var opened = await OpenCoreAsync(path, paths.Listings(), cancellationToken);
-        if (opened.IsError(out var error, out _))
+        return await ReadLocalDocumentAsync(path, paths.Listings(), cancellationToken) switch
         {
-            if (!IsOversized(error))
-                return error;
+            LocalDocument.Missing => Result.Success,
+            LocalDocument.Oversized => SkipClosed(() =>
+                LogOversizedDocument(logger, path.FullPath)
+            ),
+            LocalDocument.Unreadable(var error) => SkipClosed(() =>
+                LogUnreadableDocument(logger, path.FullPath, error.Message)
+            ),
+            LocalDocument.Ready(var stamp, var text) => await SendDidOpenAsync(
+                path,
+                path.ToUri(),
+                stamp,
+                text,
+                cancellationToken
+            )
+                is ToolError openError
+                ? openError
+                : await CloseAsync(path, cancellationToken),
+        };
+    }
 
-            LogOversizedDocument(logger, path.FullPath);
-            return Result.Success;
-        }
-
-        return await CloseAsync(path, cancellationToken);
+    private static Result SkipClosed(Action log)
+    {
+        log();
+        return Result.Success;
     }
 
     private async Task<Result> CloseAsync(
@@ -394,8 +479,6 @@ internal sealed partial class RoslynDocuments(
         _documentLock.Dispose();
     }
 
-    private static bool IsOversized(ToolError error) => ReferenceEquals(error, _oversizedDocument);
-
     private async ValueTask<LockRelease> LockDocumentsAsync(CancellationToken cancellationToken)
     {
         await _documentLock.WaitAsync(cancellationToken);
@@ -407,6 +490,29 @@ internal sealed partial class RoslynDocuments(
         Message = "Skipped {Path}: the document exceeds the one million UTF-16 code unit limit."
     )]
     private static partial void LogOversizedDocument(ILogger logger, string path);
+
+    [LoggerMessage(
+        Level = LogLevel.Warning,
+        Message = "Skipped unreadable document {Path}: {Reason}"
+    )]
+    private static partial void LogUnreadableDocument(ILogger logger, string path, string reason);
+
+    private closed record LocalDocument
+    {
+        public sealed record Ready(FileStamp Stamp, string Text) : LocalDocument;
+
+        public sealed record Missing : LocalDocument
+        {
+            public static Missing Instance { get; } = new();
+        }
+
+        public sealed record Oversized : LocalDocument
+        {
+            public static Oversized Instance { get; } = new();
+        }
+
+        public sealed record Unreadable(ToolError Error) : LocalDocument;
+    }
 
     private sealed record OpenDocument(
         string Text,

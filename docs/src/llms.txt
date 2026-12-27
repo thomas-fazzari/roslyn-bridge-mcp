@@ -637,9 +637,8 @@ reports a successful Roslyn refresh. Commands add "command executed" and their
 result. On a later failure, the response starts with "error CODE: message" and
 "failed step: STEP", with the failed path and operation when known, and then
 the receipt. Read both before retrying. cancelled means the client cancelled
-the call during the apply. internal_error means an unexpected failure during
-the apply. After an application failure, the bridge reloads Roslyn on the next
-request. Large receipts end with
+the call during the apply. After an application failure, the bridge reloads
+Roslyn on the next request. Large receipts end with
 "truncated: N more operations not shown" or "result omitted".
 A successful result ends with the diagnostics of the changed C# files, in the
 format of DIAGNOSTICS, for example:

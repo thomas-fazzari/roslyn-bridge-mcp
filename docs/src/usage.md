@@ -103,7 +103,6 @@ Workspace symbols are ordered by how well the name matches, then by file and pos
 | `lsp_error`        | Roslyn fails the request, or returns data the bridge cannot read.                                         | Call again. If it fails again, run `lsp` with `action=reload`.    |
 | `io_error`         | The bridge cannot read or write a file, or cannot start the Roslyn server.                                | Check the permissions and the path in the message.                |
 | `result_too_large` | The result exceeds 32 000 characters.                                                                     | Lower `limit` or narrow the query.                                |
-| `internal_error`   | An applied edit fails with an unexpected error.                                                           | Check the files in the receipt. Report the message as a bug.      |
 | `symbol_not_found` | No declaration matches `symbol`, or the position touches no symbol.                                       | Send a candidate from the message back, or search with `symbols`. |
 | `ambiguous_symbol` | `symbol` matches several declarations.                                                                    | Send one of the listed candidates back unchanged.                 |
 | `ambiguous_file`   | `file` matches several workspace files.                                                                   | Send more of the path.                                            |

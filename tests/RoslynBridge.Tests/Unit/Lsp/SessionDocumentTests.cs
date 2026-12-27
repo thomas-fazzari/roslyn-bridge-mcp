@@ -149,6 +149,133 @@ public sealed class SessionDocumentTests : TempWorkspaceTests
             .BeEmpty();
     }
 
+    [Fact(Timeout = 30_000)]
+    public async Task FilesCreatedAndDeletedDuringWorkspaceLoadAreAnnouncedOnFirstSyncAsync()
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        await WriteFileAsync(Root, "Existing.cs", "class Existing {}");
+        var removed = await WriteFileAsync(Root, "Removed.cs", "class Removed {}");
+        var loadGate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        FakeRoslynServer? server = null;
+        await using var session = CreateSession(
+            Root,
+            FakeServer(created =>
+            {
+                server = created;
+                created.ProjectLoad = loadGate.Task;
+            })
+        );
+
+        var startTask = session.EnsureStartedAsync(cancellationToken);
+        // Wait until initialize completed and the server is loading projects
+        while (server is null)
+        {
+            await Task.Yield();
+        }
+
+        await server.Initialized.WaitAsync(cancellationToken);
+        var added = await WriteFileAsync(Root, "Added.cs", "class Added {}");
+        File.Delete(removed);
+        loadGate.SetResult();
+
+        (await startTask).ErrorCode().Should().BeNull();
+        await RegisterWatchedFilesAsync(server);
+        (await session.Connection.Documents.SynchronizeAsync(cancellationToken))
+            .ErrorCode()
+            .Should()
+            .BeNull();
+
+        var watched = await ReceivedAsync(
+            session,
+            server,
+            LspMethods.WORKSPACE_DID_CHANGE_WATCHED_FILES
+        );
+        watched
+            .SelectMany(parameters => parameters!["changes"]!.AsArray())
+            .Select(change =>
+                (Uri: change!["uri"]!.GetValue<string>(), Type: change["type"]!.GetValue<int>())
+            )
+            .Should()
+            .Contain((new Uri(added).AbsoluteUri, FILE_CREATED))
+            .And.Contain((new Uri(removed).AbsoluteUri, FILE_DELETED));
+        session.Connection.Documents.IsCreated(Resolved(Root, added)).Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task UnreadableOrMissingClosedFileDoesNotBlockUnrelatedSynchronizationAsync()
+    {
+        var good = await WriteFileAsync(Root, "Good.cs", "class Good {}");
+        var locked = await WriteFileAsync(Root, "Locked.cs", "class Locked {}");
+        var missing = Path.Combine(Root, "Missing.cs");
+        var paths = new WorkspacePaths(Root);
+        var servers = new List<FakeRoslynServer>();
+        await using var session = CreateSession(Root, FakeServer(servers.Add));
+        (await session.EnsureStartedAsync(TestCt)).ErrorCode().Should().BeNull();
+        await RegisterWatchedFilesAsync(servers[0]);
+
+        await using var exclusiveLock = OperatingSystem.IsWindows()
+            ? new FileStream(locked, FileMode.Open, FileAccess.ReadWrite, FileShare.None)
+            : null;
+        var lockedUnreadable = false;
+        try
+        {
+            if (
+                !OperatingSystem.IsWindows()
+                && !string.Equals(Environment.UserName, "root", StringComparison.OrdinalIgnoreCase)
+            )
+            {
+                File.SetUnixFileMode(locked, UnixFileMode.None);
+                lockedUnreadable = true;
+            }
+
+            await File.WriteAllTextAsync(good, CHANGED_TEXT, TestCt);
+            var sync = await session.Connection.Documents.SynchronizeFilesAsync(
+                [Resolved(Root, good), Resolved(Root, locked), paths.Known(missing)],
+                TestCt
+            );
+
+            sync.ErrorCode().Should().BeNull();
+            var opened = await ReceivedAsync(
+                session,
+                servers[0],
+                LspMethods.TEXT_DOCUMENT_DID_OPEN
+            );
+            opened
+                .Select(parameters => parameters!["textDocument"]!["uri"]!.GetValue<string>())
+                .Should()
+                .Contain(new Uri(good).AbsoluteUri);
+        }
+        finally
+        {
+            if (!OperatingSystem.IsWindows() && lockedUnreadable)
+                File.SetUnixFileMode(locked, UnixFileMode.UserRead | UnixFileMode.UserWrite);
+        }
+    }
+
+    [Fact]
+    public async Task NotifyFailureDuringClosedFileSyncRemainsFatalAsync()
+    {
+        var good = await WriteFileAsync(Root, "Good.cs", "class Good {}");
+        var servers = new List<FakeRoslynServer>();
+        await using var session = CreateSession(Root, FakeServer(servers.Add));
+        (await session.EnsureStartedAsync(TestCt)).ErrorCode().Should().BeNull();
+        servers[0].Crash();
+        // Observe the disconnect on the client RPC before sending the next notification
+        _ = await session.Connection.RequestAsync<JsonElement?>(
+            LspMethods.WORKSPACE_SYMBOL,
+            new JsonObject { ["query"] = string.Empty },
+            TestCt
+        );
+
+        await File.WriteAllTextAsync(good, CHANGED_TEXT, TestCt);
+        var failed = await session.Connection.Documents.SynchronizeFilesAsync(
+            [Resolved(Root, good)],
+            TestCt
+        );
+
+        failed.ErrorCode().Should().NotBeNull();
+    }
+
     private static Task<JsonNode?> RegisterWatchedFilesAsync(FakeRoslynServer server) =>
         server.RequestClientAsync(
             LspMethods.CLIENT_REGISTER_CAPABILITY,
