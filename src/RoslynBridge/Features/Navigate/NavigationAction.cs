@@ -5,52 +5,22 @@ using RoslynBridge.Contracts;
 
 namespace RoslynBridge.Features.Navigate;
 
-[JsonConverter(typeof(JsonStringEnumConverter))]
 internal enum NavigationAction
 {
-    [JsonStringEnumMemberName("definition")]
     Definition = 0,
-
-    [JsonStringEnumMemberName("type_definition")]
     TypeDefinition = 1,
-
-    [JsonStringEnumMemberName("implementation")]
     Implementation = 2,
-
-    [JsonStringEnumMemberName("references")]
     References = 3,
-
-    [JsonStringEnumMemberName("hover")]
     Hover = 4,
-
-    [JsonStringEnumMemberName("callers")]
     Callers = 5,
-
-    [JsonStringEnumMemberName("callees")]
     Callees = 6,
-
-    [JsonStringEnumMemberName("supertypes")]
     Supertypes = 7,
-
-    [JsonStringEnumMemberName("subtypes")]
     Subtypes = 8,
-
-    [JsonStringEnumMemberName("source")]
     Source = 9,
-
-    [JsonStringEnumMemberName("members")]
     Members = 10,
-
-    [JsonStringEnumMemberName("impact")]
     Impact = 11,
-
-    [JsonStringEnumMemberName("reads")]
     Reads = 12,
-
-    [JsonStringEnumMemberName("writes")]
     Writes = 13,
-
-    [JsonStringEnumMemberName("expression")]
     Expression = 14,
 }
 

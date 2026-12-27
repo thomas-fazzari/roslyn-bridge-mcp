@@ -16,6 +16,35 @@ internal sealed partial class WorkspaceEditService(WorkspacePaths paths)
     private const int MAXIMUM_EDITED_FILES = 256;
 
     /// <summary>
+    /// Computes the new content of every file that <paramref name="edit"/> touches, without a write.
+    /// </summary>
+    public async Task<Result<PlannedEdit>> PlanAsync(
+        WorkspaceEdit edit,
+        WorkspaceSnapshot snapshot,
+        CancellationToken cancellationToken
+    )
+    {
+        var documents = new Dictionary<WorkspaceFilePath, EditedDocument>();
+        foreach (var operation in edit.Operations)
+        {
+            if (
+                await PlanOperationAsync(operation, documents, snapshot, cancellationToken)
+                is ToolError operationError
+            )
+            {
+                return operationError;
+            }
+
+            if (CheckSize(documents.Values) is ToolError sizeError)
+                return sizeError;
+        }
+
+        return ValidateParents(documents) is ToolError parentsError
+            ? parentsError
+            : new PlannedEdit([.. documents.Values], snapshot);
+    }
+
+    /// <summary>
     /// The returned snapshot has the fingerprints of the files the edit reads.
     /// </summary>
     public async Task<Result<EditPreview>> PreviewAsync(
@@ -24,10 +53,14 @@ internal sealed partial class WorkspaceEditService(WorkspacePaths paths)
         CancellationToken cancellationToken
     )
     {
-        var planned = await PlanAsync(edit, snapshot, cancellationToken);
-        if (planned.IsError(out var planError, out var documents))
-            return planError;
+        var planning = await PlanAsync(edit, snapshot, cancellationToken);
+        return planning.Bind(planned => Preview(planned, cancellationToken));
+    }
 
+    /// <inheritdoc cref="PreviewAsync"/>
+    public Result<EditPreview> Preview(PlannedEdit planned, CancellationToken cancellationToken)
+    {
+        var (documents, snapshot) = planned;
         return EnsureCurrent(documents, snapshot, cancellationToken) is ToolError staleError
             ? staleError
             : documents
@@ -44,20 +77,14 @@ internal sealed partial class WorkspaceEditService(WorkspacePaths paths)
     }
 
     /// <summary>
-    /// The new texts of the C# files that <paramref name="edit"/> changes.
+    /// The new texts of the C# files that <paramref name="planned"/> changes.
     /// </summary>
-    public async Task<Result<IReadOnlyList<EditedFile>>> EditedFilesAsync(
-        WorkspaceEdit edit,
-        WorkspaceSnapshot snapshot,
-        CancellationToken cancellationToken
-    )
+    public static Result<IReadOnlyList<EditedFile>> EditedFiles(PlannedEdit planned)
     {
-        var planned = await PlanAsync(edit, snapshot, cancellationToken);
-        if (planned.IsError(out var planError, out var documents))
-            return planError;
-
-        var described = documents
-            .Where(document => document.Changed && WorkspacePaths.IsCSharpFile(document.Path))
+        var described = planned
+            .Documents.Where(document =>
+                document.Changed && WorkspacePaths.IsCSharpFile(document.Path)
+            )
             .Select(document => document.EditedFiles())
             .All();
         return described.IsError(out var error, out var files)
@@ -68,10 +95,28 @@ internal sealed partial class WorkspaceEditService(WorkspacePaths paths)
     /// <summary>
     /// Returns an <see cref="EditFailure"/> when the edit fails after it changed a file.
     /// </summary>
-    public async Task<EditOutcome> ApplyAsync(
+    public Task<EditOutcome> ApplyAsync(
         WorkspaceEdit edit,
         WorkspaceSnapshot snapshot,
         CancellationToken cancellationToken,
+        ActivityContext parent = default
+    ) =>
+        TraceApplyAsync(
+            async () =>
+                await PlanAsync(edit, snapshot, cancellationToken) switch
+                {
+                    ToolError error => new EditRejected(error),
+                    PlannedEdit planned => await ApplyPlannedAsync(planned, cancellationToken),
+                },
+            parent
+        );
+
+    /// <inheritdoc cref="ApplyAsync(WorkspaceEdit, WorkspaceSnapshot, CancellationToken, ActivityContext)"/>
+    public Task<EditOutcome> ApplyAsync(PlannedEdit planned, CancellationToken cancellationToken) =>
+        TraceApplyAsync(() => ApplyPlannedAsync(planned, cancellationToken));
+
+    private static async Task<EditOutcome> TraceApplyAsync(
+        Func<Task<EditOutcome>> apply,
         ActivityContext parent = default
     )
     {
@@ -82,7 +127,7 @@ internal sealed partial class WorkspaceEditService(WorkspacePaths paths)
         );
         try
         {
-            var result = await ApplyPlannedAsync(edit, snapshot, cancellationToken);
+            var result = await apply();
             if (result.Error is { } error)
                 BridgeTelemetry.MarkFailed(activity, error.Code);
 
@@ -96,15 +141,10 @@ internal sealed partial class WorkspaceEditService(WorkspacePaths paths)
     }
 
     private async Task<EditOutcome> ApplyPlannedAsync(
-        WorkspaceEdit edit,
-        WorkspaceSnapshot snapshot,
+        PlannedEdit planned,
         CancellationToken cancellationToken
     )
     {
-        var planned = await PlanAsync(edit, snapshot, cancellationToken);
-        if (planned.IsError(out var planError, out var documents))
-            return new EditRejected(planError);
-
         var writes = new List<FileWrite>();
         var createdDirectories = new List<string>();
         var completedOperations = new List<FileOperation>();
@@ -113,8 +153,8 @@ internal sealed partial class WorkspaceEditService(WorkspacePaths paths)
         try
         {
             failure = await ApplyMutationsAsync(
-                documents,
-                snapshot,
+                planned.Documents,
+                planned.Snapshot,
                 writes,
                 createdDirectories,
                 completedOperations,
@@ -335,32 +375,6 @@ internal sealed partial class WorkspaceEditService(WorkspacePaths paths)
             Directory.CreateDirectory(next);
             createdDirectories.Add(next);
         }
-    }
-
-    private async Task<Result<List<EditedDocument>>> PlanAsync(
-        WorkspaceEdit edit,
-        WorkspaceSnapshot snapshot,
-        CancellationToken cancellationToken
-    )
-    {
-        var documents = new Dictionary<WorkspaceFilePath, EditedDocument>();
-        foreach (var operation in edit.Operations)
-        {
-            if (
-                await PlanOperationAsync(operation, documents, snapshot, cancellationToken)
-                is ToolError operationError
-            )
-            {
-                return operationError;
-            }
-
-            if (CheckSize(documents.Values) is ToolError sizeError)
-                return sizeError;
-        }
-
-        return ValidateParents(documents) is ToolError parentsError
-            ? parentsError
-            : documents.Values.ToList();
     }
 
     private Result ValidateParents(Dictionary<WorkspaceFilePath, EditedDocument> documents)
@@ -636,5 +650,10 @@ internal sealed partial class WorkspaceEditService(WorkspacePaths paths)
         FileOperation Receipt
     );
 }
+
+/// <summary>
+/// The files an edit touches, with their new content. Shared by the check, the preview and the write.
+/// </summary>
+internal sealed record PlannedEdit(List<EditedDocument> Documents, WorkspaceSnapshot Snapshot);
 
 internal sealed record EditPreview(IReadOnlyList<FilePreview> Files, WorkspaceSnapshot Snapshot);

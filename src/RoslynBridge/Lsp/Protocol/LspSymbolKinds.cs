@@ -5,44 +5,17 @@ namespace RoslynBridge.Lsp.Protocol;
 
 internal static class LspSymbolKinds
 {
-    private static readonly FrozenDictionary<LspSymbolKind, string> _names = new Dictionary<
-        LspSymbolKind,
-        string
-    >
-    {
-        [LspSymbolKind.File] = "file",
-        [LspSymbolKind.Module] = "module",
-        [LspSymbolKind.Namespace] = "namespace",
-        [LspSymbolKind.Package] = "package",
-        [LspSymbolKind.Class] = "class",
-        [LspSymbolKind.Method] = "method",
-        [LspSymbolKind.Property] = "property",
-        [LspSymbolKind.Field] = "field",
-        [LspSymbolKind.Constructor] = "constructor",
-        [LspSymbolKind.Enum] = "enum",
-        [LspSymbolKind.Interface] = "interface",
-        [LspSymbolKind.Function] = "function",
-        [LspSymbolKind.Variable] = "variable",
-        [LspSymbolKind.Constant] = "constant",
-        [LspSymbolKind.String] = "string",
-        [LspSymbolKind.Number] = "number",
-        [LspSymbolKind.Boolean] = "boolean",
-        [LspSymbolKind.Array] = "array",
-        [LspSymbolKind.Object] = "object",
-        [LspSymbolKind.Key] = "key",
-        [LspSymbolKind.Null] = "null",
-        [LspSymbolKind.EnumMember] = "enum_member",
-        [LspSymbolKind.Struct] = "struct",
-        [LspSymbolKind.Event] = "event",
-        [LspSymbolKind.Operator] = "operator",
-        [LspSymbolKind.TypeParameter] = "type_parameter",
-    }.ToFrozenDictionary();
+    private static readonly FrozenDictionary<LspSymbolKind, string> _names =
+        Enum.GetValues<LspSymbolKind>()
+            .ToFrozenDictionary(
+                kind => kind,
+                kind => JsonNamingPolicy.SnakeCaseLower.ConvertName(kind.ToString())
+            );
 
     /// <summary>
-    /// Fails for a kind outside the LSP SymbolKind values, which a server may still send.
+    /// Null for a kind outside the LSP SymbolKind values, which a server may still send.
     /// </summary>
-    public static bool TryGetName(LspSymbolKind kind, [NotNullWhen(true)] out string? name) =>
-        _names.TryGetValue(kind, out name);
+    public static string? Name(LspSymbolKind kind) => _names.GetValueOrDefault(kind);
 
     public static bool IsInvocable(LspSymbolKind? kind) =>
         kind

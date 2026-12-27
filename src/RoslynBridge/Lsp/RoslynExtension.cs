@@ -40,10 +40,9 @@ internal sealed partial class RoslynExtension(RoslynRpc rpc, ILogger logger)
     ];
 
     // A failing handler leaves the others active, and bulk_navigate dispatches concurrently
-    private readonly ConcurrentDictionary<string, byte> _activeDocumentMessages = new(
+    private readonly ConcurrentDictionary<string, byte> _activeMessages = new(
         StringComparer.Ordinal
     );
-    private readonly HashSet<string> _activeWorkspaceMessages = [with(StringComparer.Ordinal)];
 
     /// <summary>
     /// Finds references inside Roslyn, without the batching delay of textDocument/references.
@@ -82,7 +81,7 @@ internal sealed partial class RoslynExtension(RoslynRpc rpc, ILogger logger)
         CancellationToken cancellationToken
     )
     {
-        if (!_activeDocumentMessages.ContainsKey(EXPRESSION_MESSAGE))
+        if (!_activeMessages.ContainsKey(EXPRESSION_MESSAGE))
             return HandlerUnavailable(EXPRESSION_MESSAGE);
 
         var described = ReadAnswer<ExtensionExpression>(
@@ -117,7 +116,7 @@ internal sealed partial class RoslynExtension(RoslynRpc rpc, ILogger logger)
         CancellationToken cancellationToken
     )
     {
-        if (!_activeDocumentMessages.ContainsKey(RENAME_MESSAGE))
+        if (!_activeMessages.ContainsKey(RENAME_MESSAGE))
             return HandlerUnavailable(RENAME_MESSAGE);
 
         var message = LspParameters.Position(position.Position);
@@ -142,7 +141,7 @@ internal sealed partial class RoslynExtension(RoslynRpc rpc, ILogger logger)
         CancellationToken cancellationToken
     )
     {
-        if (!_activeWorkspaceMessages.Contains(UNUSED_MESSAGE))
+        if (!_activeMessages.ContainsKey(UNUSED_MESSAGE))
         {
             return ToolError.InvalidLspData(
                 "Listing unused symbols needs the Roslyn extension, which is unavailable in this session."
@@ -196,7 +195,7 @@ internal sealed partial class RoslynExtension(RoslynRpc rpc, ILogger logger)
         CancellationToken cancellationToken
     )
     {
-        if (!_activeWorkspaceMessages.Contains(CHECK_EDIT_MESSAGE))
+        if (!_activeMessages.ContainsKey(CHECK_EDIT_MESSAGE))
         {
             return ToolError.InvalidLspData(
                 "Checking an edit needs the Roslyn extension, which is unavailable in this session."
@@ -233,7 +232,7 @@ internal sealed partial class RoslynExtension(RoslynRpc rpc, ILogger logger)
     )
         where T : class, IExtensionAnswer
     {
-        if (!_activeDocumentMessages.ContainsKey(messageName))
+        if (!_activeMessages.ContainsKey(messageName))
             return UseLspRequest.Instance;
 
         var dispatched = ReadAnswer<T>(
@@ -294,23 +293,16 @@ internal sealed partial class RoslynExtension(RoslynRpc rpc, ILogger logger)
         }
 
         var activation = answer ?? ExtensionActivation.None;
-        var unregisteredDocuments = Unregistered(
-            activation.DocumentMessageHandlers,
-            _documentHandlers
-        );
-        foreach (var handler in _documentHandlers.Except(unregisteredDocuments))
+        List<ExtensionHandler> unregistered =
+        [
+            .. Unregistered(activation.DocumentMessageHandlers, _documentHandlers),
+            .. Unregistered(activation.WorkspaceMessageHandlers, _workspaceHandlers),
+        ];
+        foreach (var handler in _documentHandlers.Concat(_workspaceHandlers).Except(unregistered))
         {
-            _activeDocumentMessages.TryAdd(handler.Message, 0);
+            _activeMessages.TryAdd(handler.Message, 0);
         }
 
-        var unregisteredWorkspace = Unregistered(
-            activation.WorkspaceMessageHandlers,
-            _workspaceHandlers
-        );
-        _activeWorkspaceMessages.UnionWith(
-            _workspaceHandlers.Except(unregisteredWorkspace).Select(handler => handler.Message)
-        );
-        List<ExtensionHandler> unregistered = [.. unregisteredDocuments, .. unregisteredWorkspace];
         if (unregistered.Count > 0)
         {
             LogHandlersUnregistered(
@@ -326,7 +318,7 @@ internal sealed partial class RoslynExtension(RoslynRpc rpc, ILogger logger)
     // A broken handler would fail every request the same way, so one warning per handler is enough
     private void DisableHandler(string messageName, string reason)
     {
-        if (_activeDocumentMessages.TryRemove(messageName, out _))
+        if (_activeMessages.TryRemove(messageName, out _))
             LogExtensionFailed(logger, messageName, reason);
     }
 
@@ -359,7 +351,7 @@ internal sealed partial class RoslynExtension(RoslynRpc rpc, ILogger logger)
 
     [LoggerMessage(
         Level = LogLevel.Warning,
-        Message = "The Roslyn extension is unavailable, references, callers and callees will use the LSP requests, and unused symbols and expressions cannot be listed or described: {Reason}"
+        Message = "The Roslyn extension is unavailable, references, callers, callees and rename will use the LSP requests, unused symbols and expressions cannot be listed or described, and inactive and generated code cannot be checked: {Reason}"
     )]
     private static partial void LogExtensionUnavailable(ILogger logger, string reason);
 

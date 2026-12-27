@@ -18,10 +18,12 @@ internal readonly record struct CallableTarget(ISymbol Symbol, Solution Solution
         CancellationToken cancellationToken
     )
     {
-        if (context.Solution.GetDocument(context.TextDocument.Id) is not { } document)
-            return null;
-
-        if (await document.GetPositionAsync(message, cancellationToken) is not { } position)
+        var target = await context.FindPositionAsync(
+            message.Line,
+            message.Character,
+            cancellationToken
+        );
+        if (target is not (var document, var position))
             return null;
 
         var symbol = await SymbolFinder.FindSymbolAtPositionAsync(

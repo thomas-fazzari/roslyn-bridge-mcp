@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.Extensions;
 using Microsoft.CodeAnalysis.Text;
 
 namespace RoslynBridge.Extension;
@@ -17,20 +18,26 @@ internal static class LspConversions
         miscellaneousOptions: SymbolDisplayMiscellaneousOptions.UseSpecialTypes
     );
 
-    extension(Document document)
+    extension(ExtensionDocumentMessageContext context)
     {
-        /// <returns>Null when the position is past the end of its line or of the document.</returns>
-        public async Task<int?> GetPositionAsync(
-            PositionRequest request,
+        /// <returns>
+        /// Null when the solution lacks the document, or the position is past the end of its line or of the document.
+        /// </returns>
+        public async Task<(Document Document, int Position)?> FindPositionAsync(
+            int line,
+            int character,
             CancellationToken cancellationToken
         )
         {
-            var text = await document.GetTextAsync(cancellationToken);
-            if (request.Line >= text.Lines.Count)
+            if (context.Solution.GetDocument(context.TextDocument.Id) is not { } document)
                 return null;
 
-            var line = text.Lines[request.Line];
-            return request.Character > line.Span.Length ? null : line.Start + request.Character;
+            var text = await document.GetTextAsync(cancellationToken);
+            if (line >= text.Lines.Count)
+                return null;
+
+            var span = text.Lines[line].Span;
+            return character > span.Length ? null : (document, span.Start + character);
         }
     }
 

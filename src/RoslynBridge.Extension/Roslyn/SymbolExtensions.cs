@@ -206,17 +206,8 @@ internal static partial class SymbolExtensions
         /// <summary>
         /// The declarations of the containing types, innermost first.
         /// </summary>
-        public IEnumerable<DeclarationKey> ContainingTypeKeys
-        {
-            get
-            {
-                for (var type = symbol.ContainingType; type is not null; type = type.ContainingType)
-                {
-                    if (type.DeclarationKey is { } key)
-                        yield return key;
-                }
-            }
-        }
+        public IEnumerable<DeclarationKey> ContainingTypeKeys =>
+            symbol.ContainingTypes.Select(type => type.DeclarationKey).OfType<DeclarationKey>();
 
         /// <summary>
         /// False for the declarations that a contract or a framework reaches without a reference,
@@ -347,17 +338,27 @@ internal static partial class SymbolExtensions
                 return null;
             }
 
-            var declaration = reference.GetSyntax(cancellationToken).WholeDeclaration.GetLocation();
-            var name = symbol.Locations.SingleOrDefault(location =>
-                location.SourceTree == reference.SyntaxTree
-                && declaration.SourceSpan.Contains(location.SourceSpan)
-            ) ?? declaration;
+            var declaration = reference.GetSyntax(cancellationToken).WholeDeclaration;
+            return symbol.ItemAt(declaration, path, shown: symbol);
+        }
+
+        /// <summary>
+        /// An item that names <paramref name="shown"/> and has the location of <paramref name="declaration"/>,
+        /// which declares this symbol.
+        /// </summary>
+        public CallItem ItemAt(SyntaxNode declaration, string path, ISymbol shown)
+        {
+            var whole = declaration.GetLocation();
+            var name = symbol.Locations.FirstOrDefault(location =>
+                location.SourceTree == declaration.SyntaxTree
+                && declaration.Span.Contains(location.SourceSpan)
+            );
             return new CallItem(
-                symbol.MemberName,
-                symbol.LspKind,
+                shown.MemberName,
+                shown.LspKind,
                 path.ToLspUri(),
-                declaration.ToLspRange(),
-                name.ToLspRange()
+                whole.ToLspRange(),
+                (name ?? whole).ToLspRange()
             );
         }
     }

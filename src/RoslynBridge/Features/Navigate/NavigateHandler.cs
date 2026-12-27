@@ -134,17 +134,23 @@ internal sealed partial class NavigateHandler(
             return error;
 
         // A generated partial, such as a regex generator's, lists its type a second time
-        return result.ToLocations(
+        var search = result.FindLocations(
             paths,
-            request.Page,
-            skipGenerated: request.Action is NavigationAction.Implementation,
-            exclude
-        ) switch
+            skipGenerated: request.Action is NavigationAction.Implementation
+        );
+        if (search.IsError(out var searchError, out var found))
+            return searchError;
+
+        if (exclude is { } excluded)
         {
-            ToolError locationsError => locationsError,
-            Locations locations when request.Context => locations.WithSourceLines(),
-            Locations locations => locations,
-        };
+            found = found with
+            {
+                Positions = [.. found.Positions.Where(other => other != excluded)],
+            };
+        }
+
+        var locations = found.Page(request.Page);
+        return request.Context ? locations.WithSourceLines() : locations;
     }
 
     private async Task<Result<ToolResult>> HierarchyAsync(

@@ -37,10 +37,12 @@ internal sealed class ExpressionHandler
         CancellationToken cancellationToken
     )
     {
-        if (context.Solution.GetDocument(context.TextDocument.Id) is not { } document)
-            return _notFound;
-
-        if (await document.GetPositionAsync(message, cancellationToken) is not { } position)
+        var target = await context.FindPositionAsync(
+            message.Line,
+            message.Character,
+            cancellationToken
+        );
+        if (target is not (var document, var position))
             return _notFound;
 
         if (
@@ -196,7 +198,8 @@ internal sealed class ExpressionHandler
         Solution solution,
         CancellationToken cancellationToken
     ) =>
-        !IsGenerated(symbol, solution)
+        symbol.DeclaringSyntaxReferences.FirstOrDefault() is { } first
+        && !solution.IsGenerated(first)
         && symbol.ToDeclarationItem(ImmutableHashSet<string>.Empty, cancellationToken) is { } item
             ? new ExpressionSymbol(item.Name, item.Kind, item.Uri, item.SelectionRange)
             : new ExpressionSymbol(
@@ -205,10 +208,6 @@ internal sealed class ExpressionHandler
                 Uri: null,
                 SelectionRange: null
             );
-
-    private static bool IsGenerated(ISymbol symbol, Solution solution) =>
-        symbol.DeclaringSyntaxReferences.FirstOrDefault() is { } reference
-        && solution.GetDocument(reference.SyntaxTree) is SourceGeneratedDocument;
 
     // A cursor right after a name means that name, also before a punctuation mark as in Step|;
     private static SyntaxToken? TokenAt(SyntaxNode root, int position)
@@ -357,15 +356,8 @@ internal sealed class ExpressionHandler
 
     private static string ConstantText(object? value) =>
         Truncated(
-            value is null
-                ? "null"
-                : SymbolDisplay.FormatPrimitive(
-                    value,
-                    quoteStrings: true,
-                    useHexadecimalNumbers: false
-                )
-                    ?? value.ToString()
-                    ?? string.Empty,
+            SymbolDisplay.FormatPrimitive(value, quoteStrings: true, useHexadecimalNumbers: false)
+                ?? string.Empty,
             MAXIMUM_TEXT_CHARACTERS
         );
 

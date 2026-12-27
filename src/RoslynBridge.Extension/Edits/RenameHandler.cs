@@ -25,13 +25,13 @@ internal sealed class RenameHandler
         CancellationToken cancellationToken
     )
     {
+        var target = await context.FindPositionAsync(
+            message.Line,
+            message.Character,
+            cancellationToken
+        );
         if (
-            context.Solution.GetDocument(context.TextDocument.Id) is not { } document
-            || await document.GetPositionAsync(
-                new PositionRequest(message.Line, message.Character),
-                cancellationToken
-            )
-                is not { } position
+            target is not (var document, var position)
             || await RenamedSymbolAsync(document, position, cancellationToken) is not { } symbol
         )
         {
