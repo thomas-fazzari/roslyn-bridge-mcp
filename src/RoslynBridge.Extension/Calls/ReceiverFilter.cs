@@ -114,20 +114,15 @@ internal static class ReceiverFilter
         Compilation compilation
     )
     {
-        if (
-            held.IsGenericType
-            && held.Supertypes.Prepend(held).Any(type => TypeMatches(type, receiver))
-        )
-        {
+        if (held.Supertypes.Prepend(held).Any(type => TypeMatches(type, receiver)))
             return true;
-        }
 
         return compilation.ClassifyCommonConversion(held, receiver).Exists;
     }
 
     private static bool TypeMatches(ITypeSymbol pattern, ITypeSymbol concrete)
     {
-        if (pattern is ITypeParameterSymbol)
+        if (pattern is ITypeParameterSymbol || concrete is ITypeParameterSymbol)
             return true;
 
         if (
@@ -139,10 +134,36 @@ internal static class ReceiverFilter
             )
         )
         {
-            return namedPattern.TypeArguments.Length == namedConcrete.TypeArguments.Length
-                && namedPattern
-                    .TypeArguments.Zip(namedConcrete.TypeArguments)
-                    .All(pair => TypeMatches(pair.First, pair.Second));
+            if (
+                namedPattern.ContainingType is { } patternContainer
+                && namedConcrete.ContainingType is { } concreteContainer
+                && !TypeMatches(patternContainer, concreteContainer)
+            )
+            {
+                return false;
+            }
+
+            if (namedPattern.TypeArguments.Length != namedConcrete.TypeArguments.Length)
+                return false;
+
+            var parameters = namedPattern.OriginalDefinition.TypeParameters;
+            for (var index = 0; index < namedPattern.TypeArguments.Length; index++)
+            {
+                var variance =
+                    index < parameters.Length ? parameters[index].Variance : VarianceKind.None;
+                if (
+                    !ArgumentMatches(
+                        namedPattern.TypeArguments[index],
+                        namedConcrete.TypeArguments[index],
+                        variance
+                    )
+                )
+                {
+                    return false;
+                }
+            }
+
+            return true;
         }
 
         if (pattern is IArrayTypeSymbol arrayPattern && concrete is IArrayTypeSymbol arrayConcrete)
@@ -152,6 +173,25 @@ internal static class ReceiverFilter
         }
 
         return SymbolEqualityComparer.Default.Equals(pattern, concrete);
+    }
+
+    private static bool ArgumentMatches(
+        ITypeSymbol pattern,
+        ITypeSymbol concrete,
+        VarianceKind variance
+    )
+    {
+        if (TypeMatches(pattern, concrete))
+            return true;
+
+        return variance switch
+        {
+            VarianceKind.Out => pattern is INamedTypeSymbol named
+                && named.Supertypes.Any(supertype => TypeMatches(supertype, concrete)),
+            VarianceKind.In => concrete is INamedTypeSymbol named
+                && named.Supertypes.Any(supertype => TypeMatches(pattern, supertype)),
+            _ => false,
+        };
     }
 
     // Roslyn also reports a local declaration of a disposable type as a call of Dispose

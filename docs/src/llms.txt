@@ -358,9 +358,10 @@ callers leaves out calls of a user-defined implicit conversion and s[1..] on a
 string. callers of a member that every await calls, such as
 TaskAwaiter.GetResult, binds every await in the workspace. callees lists the
 members declared in the workspace that the code calls, with its operators,
-conversions, foreach, await and using. When a member's body is in another file,
-such as the implementing part of a partial member or when starting from a call
-site, callees starts with "call sites in <file>".
+conversions, foreach, await and using. When a member's body is in another file, such as the implementing part of a
+partial member or when starting from a call site, callees starts with "call
+sites in <file>". When a source generator supplies the body, callees lists the
+members without call-site positions.
 When the Roslyn extension gives no answer, callers and callees use Roslyn's
 call hierarchy. It misses the calls that the compiler inserts, and callers also
 misses the calls through base or interface members. For a method,

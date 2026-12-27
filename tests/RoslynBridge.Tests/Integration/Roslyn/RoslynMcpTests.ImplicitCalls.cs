@@ -457,6 +457,19 @@ public sealed partial class RoslynMcpTests
                 }
             }
 
+            public class InterfaceBaseDisposable : IDisposable
+            {
+                public void Dispose() { }
+            }
+
+            public sealed class DerivedIntEnumerator : InterfaceBaseDisposable, IEnumerator<int>
+            {
+                public int Current => 0;
+                object System.Collections.IEnumerator.Current => 0;
+                public bool MoveNext() => false;
+                public void Reset() { }
+            }
+
             public class UnrelatedResource : IDisposable, IAsyncDisposable
             {
                 public void Dispose() { }
@@ -473,10 +486,13 @@ public sealed partial class RoslynMcpTests
 
                 public static async Task UnrelatedLoopsAsync(
                     IEnumerable<int> syncItems,
+                    IEnumerable<string> stringItems,
                     IAsyncEnumerable<int> asyncItems
                 )
                 {
                     foreach (var item in syncItems) { }
+
+                    foreach (var item in stringItems) { }
 
                     await foreach (var item in asyncItems) { }
                 }
@@ -486,6 +502,13 @@ public sealed partial class RoslynMcpTests
 
         var inherited = await workspace.CallAsync(
             new LspRequest { Action = LspAction.Callers, Symbol = "BaseDisposable.Dispose" }
+        );
+        var viaInterface = await workspace.CallAsync(
+            new LspRequest
+            {
+                Action = LspAction.Callers,
+                Symbol = "InterfaceBaseDisposable.Dispose",
+            }
         );
         var unrelatedSync = await workspace.CallAsync(
             new LspRequest { Action = LspAction.Callers, Symbol = "UnrelatedResource.Dispose" }
@@ -498,8 +521,17 @@ public sealed partial class RoslynMcpTests
             .Should()
             .Be(
                 $"""
-                {DISPOSE_FILE}:32:24 method Sample.Application.DisposeUses.LoopInherited(DerivedSequence)
-                  calls 34:9
+                {DISPOSE_FILE}:45:24 method Sample.Application.DisposeUses.LoopInherited(DerivedSequence)
+                  calls 47:9
+                """
+            );
+        viaInterface
+            .Should()
+            .Be(
+                $"""
+                {DISPOSE_FILE}:50:30 method Sample.Application.DisposeUses.UnrelatedLoopsAsync(IEnumerable<int>, IEnumerable<string>, IAsyncEnumerable<int>)
+                  through IDisposable.Dispose()
+                  calls 56:9
                 """
             );
         unrelatedSync

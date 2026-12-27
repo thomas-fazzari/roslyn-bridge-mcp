@@ -260,6 +260,26 @@ public sealed partial class RoslynMcpTests
                 public void Save(int item) { }
             }
 
+            public sealed class ConcreteIntRepo : IRepo<int>
+            {
+                public void Save(int item) { }
+            }
+
+            public interface IOut<out T>
+            {
+                T Take();
+            }
+
+            public sealed class OutList<T> : IOut<System.Collections.Generic.List<T>>
+            {
+                public System.Collections.Generic.List<T> Take() => [];
+            }
+
+            public sealed class GenericService<T>(IRepo<T> repo)
+            {
+                public void Forward(T item) => repo.Save(item);
+            }
+
             public static class RepoUses
             {
                 public static void ViaInterface(IRepo<int> repo) => repo.Save(1);
@@ -269,6 +289,10 @@ public sealed partial class RoslynMcpTests
                 public static void ViaOther(IOtherRepo<int> repo) => repo.Save(1);
 
                 public static void ViaBase(BaseRepo<int> repo) => repo.Save(1);
+
+                public static object ViaCovariant(
+                    IOut<System.Collections.Generic.IEnumerable<int>> source
+                ) => source.Take();
             }
             """
         );
@@ -295,51 +319,95 @@ public sealed partial class RoslynMcpTests
             )
         );
         var intOnlyCallers = await workspace.CallAsync(
-            await workspace.AtAsync(LspAction.Callers, GENERICS_FILE, "Save(int item)")
+            await workspace.AtAsync(
+                LspAction.Callers,
+                GENERICS_FILE,
+                "Save(int item) { }\n}\n\npublic sealed class ConcreteIntRepo"
+            )
+        );
+        var concreteCallers = await workspace.CallAsync(
+            await workspace.AtAsync(
+                LspAction.Callers,
+                GENERICS_FILE,
+                "Save(int item) { }\n}\n\npublic interface IOut"
+            )
+        );
+        var covariantCallers = await workspace.CallAsync(
+            await workspace.AtAsync(LspAction.Callers, GENERICS_FILE, "Take() => []")
         );
 
         // SealedRepo<T> and StructRepo<T> implement IRepo<T> but not IOtherRepo<T>;
-        // IntOnlyRepo<TTag> implements only IRepo<int> and cannot match IRepo<string>
+        // IntOnlyRepo<TTag> and ConcreteIntRepo match IRepo<int> and open IRepo<T> but not IRepo<string>
         sealedCallers
             .Should()
             .Be(
                 $"""
-                {GENERICS_FILE}:37:24 method Sample.Application.RepoUses.ViaInterface(IRepo<int>)
+                {GENERICS_FILE}:52:17 method Sample.Application.GenericService<T>.Forward(T)
                   through IRepo<T>.Save(T)
-                  calls 37:62
-                {GENERICS_FILE}:39:24 method Sample.Application.RepoUses.ViaString(IRepo<string>)
+                  calls 52:41
+                {GENERICS_FILE}:57:24 method Sample.Application.RepoUses.ViaInterface(IRepo<int>)
                   through IRepo<T>.Save(T)
-                  calls 39:62
+                  calls 57:62
+                {GENERICS_FILE}:59:24 method Sample.Application.RepoUses.ViaString(IRepo<string>)
+                  through IRepo<T>.Save(T)
+                  calls 59:62
                 """
             );
         structCallers
             .Should()
             .Be(
                 $"""
-                {GENERICS_FILE}:37:24 method Sample.Application.RepoUses.ViaInterface(IRepo<int>)
+                {GENERICS_FILE}:52:17 method Sample.Application.GenericService<T>.Forward(T)
                   through IRepo<T>.Save(T)
-                  calls 37:62
-                {GENERICS_FILE}:39:24 method Sample.Application.RepoUses.ViaString(IRepo<string>)
+                  calls 52:41
+                {GENERICS_FILE}:57:24 method Sample.Application.RepoUses.ViaInterface(IRepo<int>)
                   through IRepo<T>.Save(T)
-                  calls 39:62
+                  calls 57:62
+                {GENERICS_FILE}:59:24 method Sample.Application.RepoUses.ViaString(IRepo<string>)
+                  through IRepo<T>.Save(T)
+                  calls 59:62
                 """
             );
         derivedCallers
             .Should()
             .Be(
                 $"""
-                {GENERICS_FILE}:43:24 method Sample.Application.RepoUses.ViaBase(BaseRepo<int>)
+                {GENERICS_FILE}:63:24 method Sample.Application.RepoUses.ViaBase(BaseRepo<int>)
                   through BaseRepo<T>.Save(T)
-                  calls 43:60
+                  calls 63:60
                 """
             );
         intOnlyCallers
             .Should()
             .Be(
                 $"""
-                {GENERICS_FILE}:37:24 method Sample.Application.RepoUses.ViaInterface(IRepo<int>)
+                {GENERICS_FILE}:52:17 method Sample.Application.GenericService<T>.Forward(T)
                   through IRepo<T>.Save(T)
-                  calls 37:62
+                  calls 52:41
+                {GENERICS_FILE}:57:24 method Sample.Application.RepoUses.ViaInterface(IRepo<int>)
+                  through IRepo<T>.Save(T)
+                  calls 57:62
+                """
+            );
+        concreteCallers
+            .Should()
+            .Be(
+                $"""
+                {GENERICS_FILE}:52:17 method Sample.Application.GenericService<T>.Forward(T)
+                  through IRepo<T>.Save(T)
+                  calls 52:41
+                {GENERICS_FILE}:57:24 method Sample.Application.RepoUses.ViaInterface(IRepo<int>)
+                  through IRepo<T>.Save(T)
+                  calls 57:62
+                """
+            );
+        covariantCallers
+            .Should()
+            .Be(
+                $"""
+                {GENERICS_FILE}:65:26 method Sample.Application.RepoUses.ViaCovariant(IOut<IEnumerable<int>>)
+                  through IOut<T>.Take()
+                  calls 67:17
                 """
             );
     }
@@ -594,5 +662,35 @@ public sealed partial class RoslynMcpTests
                   calls 25:34
                 """
             );
+    }
+
+    [Fact(Explicit = true, Timeout = TEST_TIMEOUT_MILLISECONDS)]
+    public async Task ListsCalleesOfAGeneratedPartialMethodWithoutGeneratedPositionsAsync()
+    {
+        const string GENERATED_PARTIAL_FILE = "Application/GeneratedPartial.cs";
+        var cancellationToken = TestContext.Current.CancellationToken;
+        await using var workspace = await RoslynTestWorkspace.CreateAsync(cancellationToken);
+        await WriteAndAnalyzeAsync(
+            workspace,
+            GENERATED_PARTIAL_FILE,
+            """
+            using System.Text.RegularExpressions;
+
+            namespace Sample.Application;
+
+            public sealed partial class RegexHolder
+            {
+                [GeneratedRegex("abc")]
+                public static partial Regex Pattern();
+            }
+            """
+        );
+
+        var callees = await workspace.CallAsync(
+            await workspace.AtAsync(LspAction.Callees, GENERATED_PARTIAL_FILE, "Pattern();")
+        );
+
+        callees.Should().NotContain("calls ");
+        callees.Should().NotContain("call sites in ");
     }
 }

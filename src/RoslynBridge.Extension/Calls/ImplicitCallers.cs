@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.FindSymbols;
 
 namespace RoslynBridge.Extension;
 
@@ -30,16 +31,36 @@ internal static class ImplicitCallers
         if (scans == ImplicitScan.None)
             return [];
 
-        // An ordinary unsealed Dispose only reaches foreach through direct inheritance, not IDisposable
+        const ImplicitScan LOOP_SCANS = ImplicitScan.ForEach | ImplicitScan.AwaitForEach;
+        List<INamedTypeSymbol>? derivedEnumerators = null;
+        if (
+            (scans & LOOP_SCANS) != ImplicitScan.None
+            && symbol.ContainingType is { TypeKind: TypeKind.Class, IsEnumerator: false } owner
+        )
+        {
+            derivedEnumerators =
+            [
+                .. (
+                    await SymbolFinder.FindDerivedClassesAsync(
+                        owner,
+                        solution,
+                        cancellationToken: cancellationToken
+                    )
+                ).Where(derived => derived.IsEnumerator),
+            ];
+            if (derivedEnumerators.Count == 0)
+                scans &= ~LOOP_SCANS;
+        }
+
+        if (scans == ImplicitScan.None)
+            return [];
+
         List<ISymbol> baseTargets =
-            scans == ImplicitScan.ForEach && !symbol.ContainingType.IsEnumerator
-                ? []
-                :
-                [
-                    .. symbol
-                        .Definition.BaseMembers.Select(CallWalker.Normalize)
-                        .Distinct(SymbolEqualityComparer.Default),
-                ];
+        [
+            .. symbol
+                .Definition.BaseMembers.Select(CallWalker.Normalize)
+                .Distinct(SymbolEqualityComparer.Default),
+        ];
         var callers = new List<ImplicitCaller>();
         foreach (
             var project in solution.ProjectsThatSee(baseTargets.Prepend(target), cancellationToken)
@@ -54,6 +75,7 @@ internal static class ImplicitCallers
                     symbol,
                     target,
                     baseTargets,
+                    derivedEnumerators,
                     callers,
                     cancellationToken
                 );
@@ -69,6 +91,7 @@ internal static class ImplicitCallers
         ISymbol symbol,
         ISymbol target,
         IReadOnlyList<ISymbol> baseTargets,
+        IReadOnlyList<INamedTypeSymbol>? derivedEnumerators,
         List<ImplicitCaller> callers,
         CancellationToken cancellationToken
     )
@@ -105,18 +128,13 @@ internal static class ImplicitCallers
 
                 if (
                     through is not null
-                    && (
-                        (
-                            call.Receiver is INamedTypeSymbol { IsEnumerator: true }
-                            && !symbol.ContainingType.IsEnumerator
-                        )
-                        || !await ReceiverFilter.MayHoldAsync(
-                            call.Receiver,
-                            symbol.ContainingType,
-                            model.Compilation,
-                            document.Project.Solution,
-                            cancellationToken
-                        )
+                    && !await CanReachAsync(
+                        call.Receiver,
+                        symbol.ContainingType,
+                        derivedEnumerators,
+                        model.Compilation,
+                        document.Project.Solution,
+                        cancellationToken
                     )
                 )
                 {
@@ -128,6 +146,45 @@ internal static class ImplicitCallers
                     callers.Add(new ImplicitCaller(caller, call.Site, through));
             }
         }
+    }
+
+    private static async Task<bool> CanReachAsync(
+        ITypeSymbol? receiver,
+        INamedTypeSymbol target,
+        IReadOnlyList<INamedTypeSymbol>? derivedEnumerators,
+        Compilation compilation,
+        Solution solution,
+        CancellationToken cancellationToken
+    )
+    {
+        if (derivedEnumerators is not null && receiver is INamedTypeSymbol { IsEnumerator: true })
+        {
+            foreach (var derived in derivedEnumerators)
+            {
+                if (
+                    await ReceiverFilter.MayHoldAsync(
+                        receiver,
+                        derived,
+                        compilation,
+                        solution,
+                        cancellationToken
+                    )
+                )
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        return await ReceiverFilter.MayHoldAsync(
+            receiver,
+            target,
+            compilation,
+            solution,
+            cancellationToken
+        );
     }
 
     private static bool Matches(

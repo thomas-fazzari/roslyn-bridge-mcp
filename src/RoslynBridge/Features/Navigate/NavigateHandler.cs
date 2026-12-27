@@ -162,8 +162,12 @@ internal sealed partial class NavigateHandler(
         if (named.IsError(out var namesError, out var items))
             return namesError;
 
+        var isCallees = request.Action is NavigationAction.Callees;
         var requestedFile = paths.TryGetWorkspaceFile(position.Uri);
-        var callSiteFile = CallSiteFile(request.Action, hierarchy, requestedFile);
+        var callSiteFile = hierarchy.CallSiteUri is { } uri ? paths.TryGetWorkspaceFile(uri) : null;
+        if (isCallees && callSiteFile is null)
+            items = [.. items.Select(item => item with { Calls = [] })];
+
         var reportedCallSiteFile =
             callSiteFile is not null
             && !string.Equals(
@@ -188,7 +192,7 @@ internal sealed partial class NavigateHandler(
             return result;
 
         // Outgoing call sites are in the walked declaration's file, not in the callee's file
-        return result.WithSourceLines(request.Action is NavigationAction.Callees, callSiteFile);
+        return result.WithSourceLines(isCallees, callSiteFile);
     }
 
     private async Task<Result<Hierarchy>> CallsAsync(
@@ -212,7 +216,6 @@ internal sealed partial class NavigateHandler(
                         Generated = found.Generated,
                         Unresolved = found.Unbound.InactiveFiles(paths),
                         CallSiteUri = found.Uri,
-                        HasCallSiteUri = action is NavigationAction.Callees,
                     }
                 ),
             UseLspRequest => await ExpandCallsAsync(action, position, cancellationToken),
@@ -288,23 +291,10 @@ internal sealed partial class NavigateHandler(
         )
         {
             CallSiteUri =
-                action is NavigationAction.Callees ? items.FirstOrDefault()?.Symbol.Uri : null,
+                action is NavigationAction.Callees
+                    ? items.FirstOrDefault()?.Symbol.Uri ?? position.Uri
+                    : null,
         };
-    }
-
-    private WorkspaceFilePath? CallSiteFile(
-        NavigationAction action,
-        Hierarchy hierarchy,
-        WorkspaceFilePath? requestedFile
-    )
-    {
-        if (action is not NavigationAction.Callees)
-            return null;
-
-        if (hierarchy.CallSiteUri is { } uri)
-            return paths.TryGetWorkspaceFile(uri);
-
-        return hierarchy.HasCallSiteUri ? null : requestedFile;
     }
 
     // Outgoing calls also list property, field and constant accesses, which hide the calls
@@ -339,7 +329,5 @@ internal sealed partial class NavigateHandler(
         public IReadOnlyList<string> Unresolved { get; init; } = [];
 
         public string? CallSiteUri { get; init; }
-
-        public bool HasCallSiteUri { get; init; }
     }
 }
