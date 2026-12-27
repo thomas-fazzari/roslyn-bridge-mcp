@@ -48,6 +48,7 @@ implementations, then preview a rename and a suggested fix. Do not apply changes
 ```
 
 Approve the tool call if prompted. The bridge uses the session's working directory as its workspace.
+If your client starts the bridge outside your project, as Antigravity does, follow [Several workspaces](workspaces.md).
 Save editor changes before requesting diagnostics.
 
 ## Agent instructions (recommended)
@@ -82,6 +83,7 @@ In Claude Code, set the `MCP_TOOL_TIMEOUT` environment variable in milliseconds,
 | `--startup-timeout` | 120 seconds                                                   |
 | `--request-timeout` | 60 seconds                                                    |
 | `--exclude`         | None. Repeat it to add folders to the built-in list           |
+| `--allow-workspace` | None. Repeat it to [serve several workspaces](workspaces.md)  |
 
 A project can also set these in [`.roslyn-bridge.json`](settings.md) (the argument wins).
 

@@ -5,6 +5,7 @@ MCP server: roslyn
 MCP tools: diagnostics, navigate, bulk_navigate, symbols (read-only), edit, lsp
 Purpose: C# compiler diagnostics, symbol navigation and semantic edits.
 Workspace: the agent session's working directory unless configured otherwise.
+When the tools list a workspace parameter, see SEVERAL WORKSPACES.
 Source: saved files on disk. Unsaved editor buffers are not available.
 
 CALL FORMAT
@@ -33,6 +34,23 @@ An error, incomplete report or truncated result does not establish success.
 result_too_large means the response exceeds 32 000 characters. Lower limit or
 narrow the query. io_error means the bridge cannot read or write a file, or
 cannot start the Roslyn server.
+
+SEVERAL WORKSPACES
+------------------
+With --allow-workspace, every tool accepts a workspace parameter.
+Pass the absolute path of the folder that holds the solution or project:
+diagnostics {"file":"src/Calculator.cs","workspace":"/home/me/dev/app"}
+
+Pass workspace on every call. Use the same path to apply a proposalId.
+Other workspaces do not recognize it. Keep other paths relative to the
+workspace. The bridge returns invalid_request if the path is outside the
+allowed directories or you omit workspace and the launch directory is
+not allowed.
+
+The bridge keeps up to 3 workspaces open. Each closes after 15 minutes
+without a call. The next call reloads it without its earlier proposals.
+
+Without --allow-workspace, tools reject workspace with invalid_request.
 
 CONTENTS
 --------

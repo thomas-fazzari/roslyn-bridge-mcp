@@ -2,7 +2,7 @@
 
 A project can keep its bridge settings in a file at the workspace root. The file is read at startup and again by `lsp` with `action=reload`. Commit it so that every client and every teammate uses the same settings.
 
-Put in the file what is true for the project. Put in arguments what depends on the machine. The file cannot set `--workspace`, `--server` or `--dotnet-root`, because a cloned repository must not choose which program runs.
+Use the file for project settings and command-line arguments for machine settings. The file cannot set `--workspace`, `--allow-workspace`, `--server` or `--dotnet-root`, because a cloned repository must not choose which program runs or which folders open.
 
 ## File
 
@@ -43,7 +43,7 @@ Without `solution` and `projects`, Roslyn loads every solution and project it fi
 
 ## Invalid settings
 
-An invalid file stops the bridge at startup. It exits with code 1 and prints each fault on the standard error, so the MCP client shows why the server did not start.
+Unless you use [`--allow-workspace`](workspaces.md), an invalid file stops the bridge at startup. It exits with code 1 and prints each error to standard error so the MCP client can show why startup failed.
 
 Faults are an unreadable or malformed file, an unknown key, a value of the wrong type or out of range, an `exclude` entry that is not a folder name, a path with the wrong extension, a path that does not exist or leaves the workspace, and `solution` set together with `projects`. An unknown key or a malformed file is reported alone, before the other checks.
 

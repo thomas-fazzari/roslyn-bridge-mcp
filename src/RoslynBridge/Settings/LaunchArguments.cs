@@ -14,6 +14,7 @@ internal sealed record LaunchArguments
     internal const string STARTUP_TIMEOUT_ARGUMENT = "--startup-timeout";
     internal const string REQUEST_TIMEOUT_ARGUMENT = "--request-timeout";
     internal const string EXCLUDE_ARGUMENT = "--exclude";
+    internal const string ALLOW_WORKSPACE_ARGUMENT = "--allow-workspace";
 
     public string WorkspaceRoot { get; init; } = Directory.GetCurrentDirectory();
 
@@ -26,6 +27,12 @@ internal sealed record LaunchArguments
     public TimeSpan? RequestTimeout { get; init; }
 
     public IReadOnlyList<string> Exclude { get; init; } = [];
+
+    /// <summary>
+    /// Full paths where calls may open workspaces, including subfolders.
+    /// An empty list restricts calls to <see cref="WorkspaceRoot"/>.
+    /// </summary>
+    public IReadOnlyList<string> AllowedWorkspaces { get; init; } = [];
 
     public static LaunchArguments Parse(string[] args)
     {
@@ -47,6 +54,10 @@ internal sealed record LaunchArguments
                 {
                     Exclude = [.. arguments.Exclude, FolderName(value)],
                 },
+                ALLOW_WORKSPACE_ARGUMENT => arguments with
+                {
+                    AllowedWorkspaces = [.. arguments.AllowedWorkspaces, AbsoluteDirectory(value)],
+                },
                 _ => throw new InvalidLaunchArgumentsException($"Unknown option: {args[index]}."),
             };
         }
@@ -58,6 +69,14 @@ internal sealed record LaunchArguments
         ProjectSettingsValidator.IsFolderName(value)
             ? value
             : throw new InvalidLaunchArgumentsException($"{EXCLUDE_ARGUMENT} takes a folder name.");
+
+    // Relative paths depend on the launch directory, which can be the disk root.
+    private static string AbsoluteDirectory(string value) =>
+        Path.IsPathFullyQualified(value) && Directory.Exists(value)
+            ? Path.GetFullPath(value)
+            : throw new InvalidLaunchArgumentsException(
+                $"{ALLOW_WORKSPACE_ARGUMENT} takes the absolute path of an existing directory: {value}"
+            );
 
     private static TimeSpan ParseTimeout(string value) =>
         int.TryParse(value, NumberStyles.None, CultureInfo.InvariantCulture, out var seconds)
