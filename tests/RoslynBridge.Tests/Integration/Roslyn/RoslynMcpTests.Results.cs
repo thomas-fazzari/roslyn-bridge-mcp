@@ -16,7 +16,7 @@ public sealed partial class RoslynMcpTests
         new()
         {
             Action = action,
-            ProposalId = ProposalPattern().Match(preview).Groups["id"].Value,
+            ProposalId = ProposalId(preview),
             Apply = true,
         };
 
@@ -146,13 +146,6 @@ public sealed partial class RoslynMcpTests
         static int Number(Group group) =>
             group.Success ? int.Parse(group.Value, CultureInfo.InvariantCulture) : 0;
     }
-
-    [GeneratedRegex(
-        @"^proposal (?<id>\w+)",
-        RegexOptions.ExplicitCapture,
-        REGEX_TIMEOUT_MILLISECONDS
-    )]
-    private static partial Regex ProposalPattern();
 
     [GeneratedRegex(
         @"^(?:change|create|delete) (?<path>.+)$|^rename .+ -> (?<path>.+)$",

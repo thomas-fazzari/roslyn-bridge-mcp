@@ -31,6 +31,8 @@ internal sealed partial class WorkspacePool(
     private TaskCompletionSource _changed = NewSignal();
     private bool _disposed;
 
+    internal Action? OnWait { get; set; }
+
     /// <summary>
     /// Loads the launch directory before the first call, as in single-workspace mode.
     /// </summary>
@@ -104,6 +106,7 @@ internal sealed partial class WorkspacePool(
                     }
                 }
 
+                OnWait?.Invoke();
                 await room.WaitAsync(cancellationToken);
             }
         }

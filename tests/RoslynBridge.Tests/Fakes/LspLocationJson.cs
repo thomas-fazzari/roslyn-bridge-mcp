@@ -12,9 +12,17 @@ internal static class LspLocationJson
         new() { ["uri"] = new Uri(path).AbsoluteUri, ["range"] = Range(line, character) };
 
     public static JsonObject Range(int line, int character) =>
+        Range(line, character, line, character + 1);
+
+    public static JsonObject Range(
+        int startLine,
+        int startCharacter,
+        int endLine,
+        int endCharacter
+    ) =>
         new()
         {
-            ["start"] = new JsonObject { ["line"] = line, ["character"] = character },
-            ["end"] = new JsonObject { ["line"] = line, ["character"] = character + 1 },
+            ["start"] = new JsonObject { ["line"] = startLine, ["character"] = startCharacter },
+            ["end"] = new JsonObject { ["line"] = endLine, ["character"] = endCharacter },
         };
 }

@@ -78,7 +78,7 @@ public sealed partial class RoslynMcpTests
                 Character = SEMICOLON_CHARACTER,
             }
         );
-        var unused = await workspace.CallRawAsync(
+        var unused = await workspace.CallAsync(
             new LspRequest
             {
                 Action = LspAction.References,
@@ -89,7 +89,7 @@ public sealed partial class RoslynMcpTests
         );
 
         beside.Should().BeError(ErrorCodes.SYMBOL_NOT_FOUND);
-        unused.Should().BeSuccessful();
+        unused.Should().Be("no locations");
     }
 
     [Fact(Explicit = true, Timeout = TEST_TIMEOUT_MILLISECONDS)]
@@ -235,7 +235,7 @@ public sealed partial class RoslynMcpTests
         var dispose = await workspace.CallRawAsync(
             new LspRequest { Action = LspAction.Definition, Symbol = "Bag.Dispose" }
         );
-        var hook = await workspace.CallRawAsync(
+        var hook = await workspace.CallAsync(
             new LspRequest { Action = LspAction.Definition, Symbol = "Bag.Hook" }
         );
 
@@ -244,7 +244,7 @@ public sealed partial class RoslynMcpTests
             .Select(line => line.Split(' ')[0])
             .Should()
             .Equal($"{BAG_FILE}:7:17", $"{BAG_FILE}:9:22");
-        hook.Should().BeSuccessful();
+        hook.Should().Be($"{BAG_FILE} 11:18");
     }
 
     [Fact(Explicit = true, Timeout = TEST_TIMEOUT_MILLISECONDS)]

@@ -13,17 +13,13 @@ using static RoslynBridge.Tests.Unit.TestHelpers;
 namespace RoslynBridge.Tests.Unit.Telemetry;
 
 [Collection(TelemetryCollection.NAME)]
-public sealed class ToolTelemetryTests : IAsyncDisposable
+public sealed class ToolTelemetryTests : TempWorkspaceTests, IAsyncDisposable
 {
     private const int TIMEOUT_MILLISECONDS = 30_000;
 
-    private const string SOURCE_FILE = "Source.cs";
     private const string REFERENCES = "references";
     private static readonly string _toolSpan = $"execute_tool {NavigateTool.Name}";
 
-    private readonly string _root = Directory
-        .CreateTempSubdirectory("roslyn-tool-telemetry-")
-        .FullName;
     private readonly TelemetryRecorder _recorder = new();
     private RoslynSession? _session;
 
@@ -104,7 +100,7 @@ public sealed class ToolTelemetryTests : IAsyncDisposable
         if (_session is not null)
             await _session.DisposeAsync();
 
-        Directory.Delete(_root, recursive: true);
+        Dispose();
     }
 
     private async Task<CallToolResult> CallReferencesAsync(
@@ -112,7 +108,7 @@ public sealed class ToolTelemetryTests : IAsyncDisposable
         CancellationToken cancellationToken
     )
     {
-        await WriteFileAsync(_root, SOURCE_FILE, "class A {}\n");
+        await WriteFileAsync(Root, SOURCE_FILE, "class A {}\n");
         await using var server = await StartServerAsync(failRoslyn, cancellationToken);
         return await server.Client.CallToolAsync(
             NavigateTool.Name,
@@ -130,7 +126,7 @@ public sealed class ToolTelemetryTests : IAsyncDisposable
     private Task<ToolServer> StartServerAsync(bool failRoslyn, CancellationToken cancellationToken)
     {
         _session = CreateSession(
-            _root,
+            Root,
             FakeServer(server =>
             {
                 if (failRoslyn)
@@ -142,6 +138,6 @@ public sealed class ToolTelemetryTests : IAsyncDisposable
                 }
             })
         );
-        return ToolServer.StartAsync(_root, _session, cancellationToken);
+        return ToolServer.StartAsync(Root, _session, cancellationToken);
     }
 }

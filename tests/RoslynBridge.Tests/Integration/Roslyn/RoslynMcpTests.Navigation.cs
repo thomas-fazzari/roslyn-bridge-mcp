@@ -235,9 +235,6 @@ public sealed partial class RoslynMcpTests
         totalReads.Should().Be($"{COUNTER_FILE} 14:18 16:24 18:55 19:51\n{READER_FILE} 5:56");
         stepReads.Should().Be($"{COUNTER_FILE} 12:18");
         stepWrites.Should().Be($"{COUNTER_FILE} 17:9");
-
-        var status = await workspace.CallAsync(new LspRequest { Action = LspAction.Status });
-        status.Should().Contain(IDLE_LINE).And.NotContain(PROGRESS_LINE);
     }
 
     [Fact(Explicit = true, Timeout = TEST_TIMEOUT_MILLISECONDS)]

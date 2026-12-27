@@ -45,14 +45,7 @@ public sealed class SessionLifecycleTests : TempWorkspaceTests
         await using var session = CreateSession(Root, FakeServer());
         (await session.EnsureStartedAsync(TestCt)).ErrorCode().Should().BeNull();
         var link = Path.Combine(Root, "Link.cs");
-        try
-        {
-            File.CreateSymbolicLink(link, target);
-        }
-        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
-        {
-            Assert.Skip("Creating a symbolic link needs privileges on this platform.");
-        }
+        CreateFileLink(link, target);
 
         var files = (
             await session.Connection.Documents.SynchronizeWorkspaceAsync(TestCt)

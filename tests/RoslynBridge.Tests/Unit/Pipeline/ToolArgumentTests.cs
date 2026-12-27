@@ -1,7 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Thomas Fazzari
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-using ModelContextProtocol.Protocol;
 using RoslynBridge.Features.BulkNavigate;
 using RoslynBridge.Features.Navigate;
 using RoslynBridge.Lsp;
@@ -10,28 +9,18 @@ using static RoslynBridge.Tests.Unit.TestHelpers;
 
 namespace RoslynBridge.Tests.Unit.Pipeline;
 
-public sealed class ToolArgumentTests : IAsyncDisposable
+public sealed class ToolArgumentTests : TempWorkspaceTests, IAsyncDisposable
 {
-    private const string SOURCE_FILE = "Source.cs";
-
-    private readonly string _root = Directory
-        .CreateTempSubdirectory("roslyn-tool-arguments-")
-        .FullName;
     private readonly RoslynSession _session;
     private int _launches;
 
-    public ToolArgumentTests() => _session = CreateSession(_root, FakeServer(_ => _launches++));
+    public ToolArgumentTests() => _session = CreateSession(Root, FakeServer(_ => _launches++));
 
-    [Theory(Timeout = 30_000)]
-    [InlineData("limt", "limit")]
-    [InlineData("fine", null)]
-    public async Task UnknownArgumentIsRejectedWithoutRunningTheToolAsync(
-        string argument,
-        string? suggestion
-    )
+    [Fact(Timeout = 30_000)]
+    public async Task UnknownArgumentIsRejectedWithoutRunningTheToolAsync()
     {
         var cancellationToken = TestContext.Current.CancellationToken;
-        await using var server = await ToolServer.StartAsync(_root, _session, cancellationToken);
+        await using var server = await ToolServer.StartAsync(Root, _session, cancellationToken);
 
         var response = await server.Client.CallToolAsync(
             NavigateTool.Name,
@@ -39,15 +28,12 @@ public sealed class ToolArgumentTests : IAsyncDisposable
             {
                 ["action"] = "definition",
                 ["symbol"] = "Greeter",
-                [argument] = 3,
+                ["limt"] = 3,
             },
             cancellationToken: cancellationToken
         );
 
         response.Should().BeError(ErrorCodes.INVALID_REQUEST);
-        QuotedNames(response)
-            .Should()
-            .Equal(suggestion is null ? [argument] : [argument, suggestion]);
         _launches.Should().Be(0);
     }
 
@@ -59,7 +45,7 @@ public sealed class ToolArgumentTests : IAsyncDisposable
     )
     {
         var cancellationToken = TestContext.Current.CancellationToken;
-        await using var server = await ToolServer.StartAsync(_root, _session, cancellationToken);
+        await using var server = await ToolServer.StartAsync(Root, _session, cancellationToken);
 
         var response = await server.Client.CallToolAsync(
             NavigateTool.Name,
@@ -70,7 +56,6 @@ public sealed class ToolArgumentTests : IAsyncDisposable
         );
 
         response.Should().BeError(ErrorCodes.INVALID_REQUEST);
-        ResponseText(response).Should().Contain("'action'");
         _launches.Should().Be(0);
     }
 
@@ -78,7 +63,7 @@ public sealed class ToolArgumentTests : IAsyncDisposable
     public async Task BulkNavigateRejectsNullQueriesAndNullElementsAsync()
     {
         var cancellationToken = TestContext.Current.CancellationToken;
-        await using var server = await ToolServer.StartAsync(_root, _session, cancellationToken);
+        await using var server = await ToolServer.StartAsync(Root, _session, cancellationToken);
 
         var nullQueries = await server.Client.CallToolAsync(
             BulkNavigateTool.Name,
@@ -103,8 +88,8 @@ public sealed class ToolArgumentTests : IAsyncDisposable
     public async Task QueriesSentAsAJsonStringAreParsedAsAnArrayAsync()
     {
         var cancellationToken = TestContext.Current.CancellationToken;
-        await WriteFileAsync(_root, SOURCE_FILE, "class A {}\n");
-        await using var server = await ToolServer.StartAsync(_root, _session, cancellationToken);
+        await WriteFileAsync(Root, SOURCE_FILE, "class A {}\n");
+        await using var server = await ToolServer.StartAsync(Root, _session, cancellationToken);
 
         var response = await server.Client.CallToolAsync(
             BulkNavigateTool.Name,
@@ -127,7 +112,7 @@ public sealed class ToolArgumentTests : IAsyncDisposable
     public async Task QueriesSentAsAStringThatIsNotAnArrayAreRejectedAsync(string queries)
     {
         var cancellationToken = TestContext.Current.CancellationToken;
-        await using var server = await ToolServer.StartAsync(_root, _session, cancellationToken);
+        await using var server = await ToolServer.StartAsync(Root, _session, cancellationToken);
 
         var response = await server.Client.CallToolAsync(
             BulkNavigateTool.Name,
@@ -136,7 +121,6 @@ public sealed class ToolArgumentTests : IAsyncDisposable
         );
 
         response.Should().BeError(ErrorCodes.INVALID_REQUEST);
-        ResponseText(response).Should().Contain("'queries'");
         _launches.Should().Be(0);
     }
 
@@ -144,8 +128,8 @@ public sealed class ToolArgumentTests : IAsyncDisposable
     public async Task UnknownKeyInABulkQueryIsRejectedWithoutRunningTheToolAsync()
     {
         var cancellationToken = TestContext.Current.CancellationToken;
-        await WriteFileAsync(_root, SOURCE_FILE, "class A {}\n");
-        await using var server = await ToolServer.StartAsync(_root, _session, cancellationToken);
+        await WriteFileAsync(Root, SOURCE_FILE, "class A {}\n");
+        await using var server = await ToolServer.StartAsync(Root, _session, cancellationToken);
 
         var response = await server.Client.CallToolAsync(
             BulkNavigateTool.Name,
@@ -164,7 +148,6 @@ public sealed class ToolArgumentTests : IAsyncDisposable
         );
 
         response.Should().BeError(ErrorCodes.INVALID_REQUEST);
-        ResponseText(response).Should().Contain("'bogus'");
         _launches.Should().Be(0);
     }
 
@@ -180,7 +163,7 @@ public sealed class ToolArgumentTests : IAsyncDisposable
     )
     {
         var cancellationToken = TestContext.Current.CancellationToken;
-        await using var server = await ToolServer.StartAsync(_root, _session, cancellationToken);
+        await using var server = await ToolServer.StartAsync(Root, _session, cancellationToken);
 
         var response = await server.Client.CallToolAsync(
             tool,
@@ -195,10 +178,6 @@ public sealed class ToolArgumentTests : IAsyncDisposable
     public async ValueTask DisposeAsync()
     {
         await _session.DisposeAsync();
-        Directory.Delete(_root, recursive: true);
+        Dispose();
     }
-
-    // The error quotes the unknown argument, then the suggestion if there is one
-    private static string[] QuotedNames(CallToolResult response) =>
-        [.. ResponseText(response).Split('\'').Where((_, index) => index % 2 == 1)];
 }

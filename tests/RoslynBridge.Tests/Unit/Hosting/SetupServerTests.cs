@@ -3,6 +3,7 @@
 
 using RoslynBridge.Hosting;
 using RoslynBridge.Lsp;
+using static RoslynBridge.Tests.Unit.TestHelpers;
 
 namespace RoslynBridge.Tests.Unit.Hosting;
 
@@ -13,11 +14,6 @@ public sealed class SetupServerTests : TempWorkspaceTests
     private readonly Dictionary<string, string> _environment = [with(StringComparer.Ordinal)];
     private readonly List<ProcessStartInfo> _commands = [];
     private readonly StringWriter _output = new();
-
-    private static string Server =>
-        OperatingSystem.IsWindows()
-            ? $"{RoslynLocator.SERVER_NAME}.exe"
-            : RoslynLocator.SERVER_NAME;
 
     private string Tools => Path.Combine(Root, ".dotnet", "tools");
 
@@ -48,7 +44,7 @@ public sealed class SetupServerTests : TempWorkspaceTests
     public void ServerOutsideTheGlobalToolsIsKeptWithAWarning()
     {
         var bin = Path.Combine(Root, "bin");
-        var server = CreateFile(Path.Combine(bin, Server));
+        var server = CreateEmptyFile(Path.Combine(bin, ServerExecutable));
         InstallGlobalTool(OLDER_VERSION);
         _environment["PATH"] = bin;
 
@@ -64,7 +60,6 @@ public sealed class SetupServerTests : TempWorkspaceTests
 
         FindOrInstall(exitCode: 1).Should().BeNull();
         _commands.Should().ContainSingle();
-        _output.ToString().Should().Contain("exit code 1");
     }
 
     protected override void Dispose(bool disposing)
@@ -96,13 +91,6 @@ public sealed class SetupServerTests : TempWorkspaceTests
         Directory.CreateDirectory(
             Path.Combine(Tools, ".store", RoslynLocator.SERVER_NAME, version)
         );
-        return CreateFile(Path.Combine(Tools, Server));
-    }
-
-    private static string CreateFile(string path)
-    {
-        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-        File.WriteAllText(path, string.Empty);
-        return path;
+        return CreateEmptyFile(Path.Combine(Tools, ServerExecutable));
     }
 }

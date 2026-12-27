@@ -32,7 +32,7 @@ public sealed class DiagnosticsToolTests : TempWorkspaceTests
                     )
             )
         );
-        using var tool = CreateTool(session);
+        using var tool = CreateTool(Root, session);
 
         var response = await tool.ExecuteAsync(
             new LspRequest { Action = LspAction.Diagnostics, File = "A.cs" },
@@ -58,7 +58,7 @@ public sealed class DiagnosticsToolTests : TempWorkspaceTests
                     Task.FromResult<JsonNode?>(FakeDiagnosticServer.FullReport([]))
             )
         );
-        using var tool = CreateTool(session);
+        using var tool = CreateTool(Root, session);
 
         var response = await tool.ExecuteAsync(
             new LspRequest { Action = LspAction.Diagnostics, File = file },
@@ -75,7 +75,7 @@ public sealed class DiagnosticsToolTests : TempWorkspaceTests
     {
         await WriteFileAsync(Root, "A.cs", "class A {}");
         await using var session = CreateSession(Root, FakeServer());
-        using var tool = CreateTool(session);
+        using var tool = CreateTool(Root, session);
         var pattern = string.Concat(Enumerable.Repeat(group, count)) + "*.cs";
 
         var response = await tool.ExecuteAsync(
@@ -95,7 +95,7 @@ public sealed class DiagnosticsToolTests : TempWorkspaceTests
             Root,
             FakeDiagnosticServer.WithResultIds(REPORTED_CODE, sent)
         );
-        using var tool = CreateTool(session);
+        using var tool = CreateTool(Root, session);
         var request = new LspRequest { Action = LspAction.Diagnostics, File = "A.cs" };
 
         var first = ResponseText(await tool.ExecuteAsync(request, TestCt));
@@ -115,7 +115,7 @@ public sealed class DiagnosticsToolTests : TempWorkspaceTests
             Root,
             FakeDiagnosticServer.WithResultIds(REPORTED_CODE, sent)
         );
-        using var tool = CreateTool(session);
+        using var tool = CreateTool(Root, session);
         var request = new LspRequest { Action = LspAction.Diagnostics, File = "A.cs" };
 
         await tool.ExecuteAsync(request, TestCt);
@@ -134,7 +134,7 @@ public sealed class DiagnosticsToolTests : TempWorkspaceTests
             Root,
             DiagnosticServer(("A.cs", 0, 0, ERROR, "CS0246"), ("A.cs", 1, 0, WARNING, "CS8618"))
         );
-        using var tool = CreateTool(session);
+        using var tool = CreateTool(Root, session);
 
         var filtered = await tool.ExecuteAsync(
             new LspRequest
@@ -184,7 +184,7 @@ public sealed class DiagnosticsToolTests : TempWorkspaceTests
                 ("B.cs", 3, 0, WARNING, "IDE0051")
             )
         );
-        using var tool = CreateTool(session);
+        using var tool = CreateTool(Root, session);
         var request = new LspRequest { Action = LspAction.Diagnostics, Summary = true };
 
         var full = await tool.ExecuteAsync(request, TestCt);
@@ -223,7 +223,7 @@ public sealed class DiagnosticsToolTests : TempWorkspaceTests
                 ("B.cs", 2, 0, ERROR, "CS0004")
             )
         );
-        using var tool = CreateTool(session);
+        using var tool = CreateTool(Root, session);
 
         var response = await tool.ExecuteAsync(
             new LspRequest
@@ -256,8 +256,9 @@ public sealed class DiagnosticsToolTests : TempWorkspaceTests
             Root,
             DiagnosticServer(("A.cs", 0, 0, ERROR, "CS0246"), ("A.cs", 1, 0, HINT, HINT_CODE))
         );
-        using var withProjectSeverity = CreateTool(session, options);
+        using var withProjectSeverity = CreateTool(Root, session, options);
         using var withBuiltInSeverity = CreateTool(
+            Root,
             session,
             options with
             {
@@ -315,7 +316,4 @@ public sealed class DiagnosticsToolTests : TempWorkspaceTests
                 return Task.FromResult<JsonNode?>(FakeDiagnosticServer.FullReport(items));
             }
         );
-
-    private ToolClient CreateTool(RoslynSession session, BridgeOptions? options = null) =>
-        TestHelpers.CreateTool(Root, session, options);
 }

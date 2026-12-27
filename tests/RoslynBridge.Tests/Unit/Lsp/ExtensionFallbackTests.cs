@@ -8,6 +8,7 @@ using RoslynBridge.Lsp.Protocol;
 using RoslynBridge.Settings;
 using RoslynBridge.Tests.Assertions;
 using StreamJsonRpc;
+using static RoslynBridge.Tests.Fakes.LspCallJson;
 using static RoslynBridge.Tests.Fakes.LspLocationJson;
 using static RoslynBridge.Tests.Unit.TestHelpers;
 
@@ -202,14 +203,14 @@ public sealed class ExtensionFallbackTests : TempWorkspaceTests
                 ["response"] = new JsonObject
                 {
                     ["found"] = true,
-                    ["calls"] = new JsonArray(IncomingCall(extensionCaller)),
+                    ["calls"] = new JsonArray(IncomingCall(CALLER_NAME, extensionCaller)),
                 }.ToJsonString(),
             },
             [LspMethods.TEXT_DOCUMENT_PREPARE_CALL_HIERARCHY] = new JsonArray(
-                new JsonObject { ["name"] = CALLER_NAME, ["kind"] = (int)LspSymbolKind.Method }
+                CallItem(CALLER_NAME)
             ),
             [LspMethods.CALL_HIERARCHY_INCOMING_CALLS] = new JsonArray(
-                IncomingCall(hierarchyCaller)
+                IncomingCall(CALLER_NAME, hierarchyCaller)
             ),
         };
         if (activated)
@@ -240,9 +241,11 @@ public sealed class ExtensionFallbackTests : TempWorkspaceTests
         {
             [LspMethods.SERVER_ACTIVATE_EXTENSION] = ActivatedHandlers(),
             [LspMethods.TEXT_DOCUMENT_PREPARE_CALL_HIERARCHY] = new JsonArray(
-                new JsonObject { ["name"] = CALLER_NAME, ["kind"] = (int)LspSymbolKind.Method }
+                CallItem(CALLER_NAME)
             ),
-            [LspMethods.CALL_HIERARCHY_OUTGOING_CALLS] = new JsonArray(OutgoingCall(callee)),
+            [LspMethods.CALL_HIERARCHY_OUTGOING_CALLS] = new JsonArray(
+                OutgoingCall(CALLER_NAME, callee)
+            ),
         };
         await using var session = CreateSession(
             Root,
@@ -279,11 +282,7 @@ public sealed class ExtensionFallbackTests : TempWorkspaceTests
                 new(StringComparer.Ordinal)
                 {
                     [LspMethods.TEXT_DOCUMENT_PREPARE_CALL_HIERARCHY] = new JsonArray(
-                        new JsonObject
-                        {
-                            ["name"] = CALLER_NAME,
-                            ["kind"] = (int)LspSymbolKind.Method,
-                        }
+                        CallItem(CALLER_NAME)
                     ),
                     [LspMethods.CALL_HIERARCHY_INCOMING_CALLS] = new JsonArray(),
                     [LspMethods.TEXT_DOCUMENT_DEFINITION] = new JsonArray(),
@@ -350,32 +349,6 @@ public sealed class ExtensionFallbackTests : TempWorkspaceTests
             File = SOURCE_FILE,
             Line = 1,
             Character = 1,
-        };
-
-    private static JsonObject IncomingCall(string path) =>
-        new()
-        {
-            ["from"] = new JsonObject
-            {
-                ["name"] = CALLER_NAME,
-                ["kind"] = (int)LspSymbolKind.Method,
-                ["uri"] = new Uri(path).AbsoluteUri,
-                ["selectionRange"] = Range(0, 6),
-            },
-            ["fromRanges"] = new JsonArray(),
-        };
-
-    private static JsonObject OutgoingCall(string path) =>
-        new()
-        {
-            ["to"] = new JsonObject
-            {
-                ["name"] = CALLER_NAME,
-                ["kind"] = (int)LspSymbolKind.Method,
-                ["uri"] = new Uri(path).AbsoluteUri,
-                ["selectionRange"] = Range(0, 6),
-            },
-            ["fromRanges"] = new JsonArray(),
         };
 
     // The expression handler throws, and the references handler finds one location

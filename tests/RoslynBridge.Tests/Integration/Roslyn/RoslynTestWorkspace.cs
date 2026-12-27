@@ -128,39 +128,97 @@ internal sealed class RoslynTestWorkspace : IAsyncDisposable
             );
         }
 
-        TestContext.Current.TestOutputHelper?.WriteLine(await _standardError!);
+        await LogStandardErrorAsync(TestContext.Current.TestOutputHelper);
         return process.ExitCode;
     }
 
-    // Disposal only logs a failed stop, so it cannot replace the failure of the test
+    // Disposal only logs cleanup errors, so they cannot replace the failure of the test
     public async ValueTask DisposeAsync()
     {
         var output = TestContext.Current.TestOutputHelper;
+        await RunCleanupAsync(
+            async () =>
+            {
+                if (_process is { HasExited: false })
+                {
+                    var exitCode = await StopAsync();
+                    output?.WriteLine(
+                        string.Create(
+                            CultureInfo.InvariantCulture,
+                            $"The MCP host exited with code {exitCode}."
+                        )
+                    );
+                }
+                else if (_client is not null)
+                {
+                    await _client.DisposeAsync();
+                    _client = null;
+                }
+            },
+            output
+        );
+        await RunCleanupAsync(
+            async () =>
+            {
+                if (_process is not { HasExited: false })
+                    return;
+
+                _process.Kill(entireProcessTree: true);
+                await _process.WaitForExitAsync(CancellationToken.None);
+            },
+            output
+        );
+        await RunCleanupAsync(() => LogStandardErrorAsync(output), output);
+        RunCleanup(
+            () =>
+            {
+                _process?.Dispose();
+                _process = null;
+            },
+            output
+        );
+        RunCleanup(
+            () =>
+            {
+                if (Directory.Exists(_directory.FullName))
+                    _directory.Delete(recursive: true);
+            },
+            output
+        );
+    }
+
+    private async Task LogStandardErrorAsync(ITestOutputHelper? output)
+    {
+        var standardError = _standardError;
+        _standardError = null;
+        if (standardError is null)
+            return;
+
+        var text = await standardError;
+        output?.WriteLine(text);
+    }
+
+    private static async Task RunCleanupAsync(Func<Task> action, ITestOutputHelper? output)
+    {
         try
         {
-            if (_process is { HasExited: false })
-            {
-                var exitCode = await StopAsync();
-                output?.WriteLine(
-                    string.Create(
-                        CultureInfo.InvariantCulture,
-                        $"The MCP host exited with code {exitCode}."
-                    )
-                );
-            }
-            else if (_client is not null)
-            {
-                await _client.DisposeAsync();
-            }
+            await action();
         }
-        catch (TimeoutException exception)
+        catch (Exception exception)
         {
             output?.WriteLine(exception.Message);
         }
-        finally
+    }
+
+    private static void RunCleanup(Action action, ITestOutputHelper? output)
+    {
+        try
         {
-            _process?.Dispose();
-            _directory.Delete(recursive: true);
+            action();
+        }
+        catch (Exception exception)
+        {
+            output?.WriteLine(exception.Message);
         }
     }
 
@@ -206,35 +264,44 @@ internal sealed class RoslynTestWorkspace : IAsyncDisposable
 
     private async Task ConnectAsync(int requestTimeoutSeconds)
     {
-        _process = new Process
+        var startInfo = new ProcessStartInfo("dotnet")
         {
-            StartInfo = new ProcessStartInfo("dotnet")
+            WorkingDirectory = _directory.FullName,
+            ArgumentList =
             {
-                WorkingDirectory = _directory.FullName,
-                ArgumentList =
-                {
-                    typeof(ToolPipeline).Assembly.Location,
-                    LaunchArguments.WORKSPACE_ARGUMENT,
-                    _directory.FullName,
-                    LaunchArguments.STARTUP_TIMEOUT_ARGUMENT,
-                    "60",
-                    LaunchArguments.REQUEST_TIMEOUT_ARGUMENT,
-                    requestTimeoutSeconds.ToString(CultureInfo.InvariantCulture),
-                },
-                RedirectStandardInput = true,
-                RedirectStandardOutput = true,
-                RedirectStandardError = true,
-                UseShellExecute = false,
+                typeof(ToolPipeline).Assembly.Location,
+                LaunchArguments.WORKSPACE_ARGUMENT,
+                _directory.FullName,
+                LaunchArguments.STARTUP_TIMEOUT_ARGUMENT,
+                "60",
+                LaunchArguments.REQUEST_TIMEOUT_ARGUMENT,
+                requestTimeoutSeconds.ToString(CultureInfo.InvariantCulture),
             },
+            RedirectStandardInput = true,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            UseShellExecute = false,
         };
         var server = Environment.GetEnvironmentVariable("ROSLYN_BRIDGE_TEST_SERVER");
         if (!string.IsNullOrWhiteSpace(server))
         {
-            _process.StartInfo.ArgumentList.Add(LaunchArguments.SERVER_ARGUMENT);
-            _process.StartInfo.ArgumentList.Add(server);
+            startInfo.ArgumentList.Add(LaunchArguments.SERVER_ARGUMENT);
+            startInfo.ArgumentList.Add(server);
         }
 
-        _process.Start().Should().BeTrue();
+        var process = new Process();
+        try
+        {
+            process.StartInfo = startInfo;
+            process.Start().Should().BeTrue();
+        }
+        catch
+        {
+            process.Dispose();
+            throw;
+        }
+
+        _process = process;
         _standardError = _process.StandardError.ReadToEndAsync(CancellationToken.None);
         _client = await McpClient.CreateAsync(
             new StreamClientTransport(

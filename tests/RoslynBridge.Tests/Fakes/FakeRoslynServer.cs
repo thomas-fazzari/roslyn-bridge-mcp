@@ -10,6 +10,44 @@ namespace RoslynBridge.Tests.Fakes;
 
 internal sealed class FakeRoslynServer : IRoslynServer
 {
+    private static readonly string[] _notificationMethods =
+    [
+        LspMethods.SOLUTION_OPEN,
+        LspMethods.PROJECT_OPEN,
+        LspMethods.TEXT_DOCUMENT_DID_CLOSE,
+        LspMethods.WORKSPACE_DID_CHANGE_WATCHED_FILES,
+        LspMethods.TEXT_DOCUMENT_DID_OPEN,
+        LspMethods.TEXT_DOCUMENT_DID_CHANGE,
+    ];
+
+    private static readonly string[] _cancellableRequestMethods =
+    [
+        LspMethods.TEXT_DOCUMENT_DISPATCH_EXTENSION_MESSAGE,
+        LspMethods.TEXT_DOCUMENT_REFERENCES,
+        LspMethods.TEXT_DOCUMENT_GET_PROJECT_CONTEXTS,
+    ];
+
+    private static readonly string[] _requestMethods =
+    [
+        LspMethods.TEXT_DOCUMENT_RENAME,
+        LspMethods.WORKSPACE_WILL_RENAME_FILES,
+        LspMethods.WORKSPACE_SYMBOL,
+        LspMethods.TEXT_DOCUMENT_DOCUMENT_SYMBOL,
+        LspMethods.TEXT_DOCUMENT_DEFINITION,
+        LspMethods.TEXT_DOCUMENT_IMPLEMENTATION,
+        LspMethods.TEXT_DOCUMENT_DOCUMENT_HIGHLIGHT,
+        LspMethods.TEXT_DOCUMENT_DIAGNOSTIC,
+        LspMethods.TEXT_DOCUMENT_CODE_ACTION,
+        LspMethods.TEXT_DOCUMENT_PREPARE_CALL_HIERARCHY,
+        LspMethods.CALL_HIERARCHY_INCOMING_CALLS,
+        LspMethods.CALL_HIERARCHY_OUTGOING_CALLS,
+        LspMethods.TEXT_DOCUMENT_PREPARE_TYPE_HIERARCHY,
+        LspMethods.TYPE_HIERARCHY_SUPERTYPES,
+        LspMethods.TYPE_HIERARCHY_SUBTYPES,
+        LspMethods.CODE_ACTION_RESOLVE_FIX_ALL,
+        LspMethods.WORKSPACE_EXECUTE_COMMAND,
+    ];
+
     private readonly Stream _serverSide;
     private readonly Stream _errorWriter;
     private readonly SystemTextJsonFormatter _formatter = new();
@@ -32,6 +70,7 @@ internal sealed class FakeRoslynServer : IRoslynServer
         Error = new StreamReader(errorReader, Encoding.UTF8);
         _rpc = new JsonRpc(new HeaderDelimitedMessageHandler(_serverSide, _serverSide, _formatter));
         _rpc.AddLocalRpcTarget(new Target(this), options: null);
+        RegisterForwardedMethods();
         _rpc.StartListening();
     }
 
@@ -160,6 +199,37 @@ internal sealed class FakeRoslynServer : IRoslynServer
         );
     }
 
+    private void RegisterForwardedMethods()
+    {
+        foreach (var method in _notificationMethods)
+        {
+            Action<JsonNode?> handler = parameters => _notifications.Enqueue((method, parameters));
+            Register(method, handler);
+        }
+
+        foreach (var method in _cancellableRequestMethods)
+        {
+            Func<JsonNode?, CancellationToken, Task<JsonNode?>> handler = (
+                parameters,
+                cancellationToken
+            ) => Handle(method, parameters).WaitAsync(cancellationToken);
+            Register(method, handler);
+        }
+
+        foreach (var method in _requestMethods)
+        {
+            Func<JsonNode?, Task<JsonNode?>> handler = parameters => Handle(method, parameters);
+            Register(method, handler);
+        }
+    }
+
+    private void Register(string method, Delegate handler) =>
+        _rpc.AddLocalRpcMethod(
+            handler.Method,
+            handler.Target,
+            new JsonRpcMethodAttribute(method) { UseSingleObjectParameterDeserialization = true }
+        );
+
     private sealed class Target(FakeRoslynServer server)
     {
         [JsonRpcMethod(LspMethods.INITIALIZE, UseSingleObjectParameterDeserialization = true)]
@@ -179,44 +249,6 @@ internal sealed class FakeRoslynServer : IRoslynServer
             await server._rpc.NotifyAsync(LspMethods.WORKSPACE_PROJECT_INITIALIZATION_COMPLETE);
         }
 
-        [JsonRpcMethod(LspMethods.SOLUTION_OPEN, UseSingleObjectParameterDeserialization = true)]
-        public void SolutionOpen(JsonNode? parameters) =>
-            server._notifications.Enqueue((LspMethods.SOLUTION_OPEN, parameters));
-
-        [JsonRpcMethod(LspMethods.PROJECT_OPEN, UseSingleObjectParameterDeserialization = true)]
-        public void ProjectOpen(JsonNode? parameters) =>
-            server._notifications.Enqueue((LspMethods.PROJECT_OPEN, parameters));
-
-        [JsonRpcMethod(
-            LspMethods.TEXT_DOCUMENT_DID_CLOSE,
-            UseSingleObjectParameterDeserialization = true
-        )]
-        public void DidClose(JsonNode? parameters) =>
-            server._notifications.Enqueue((LspMethods.TEXT_DOCUMENT_DID_CLOSE, parameters));
-
-        [JsonRpcMethod(
-            LspMethods.WORKSPACE_DID_CHANGE_WATCHED_FILES,
-            UseSingleObjectParameterDeserialization = true
-        )]
-        public void DidChangeWatchedFiles(JsonNode? parameters) =>
-            server._notifications.Enqueue(
-                (LspMethods.WORKSPACE_DID_CHANGE_WATCHED_FILES, parameters)
-            );
-
-        [JsonRpcMethod(
-            LspMethods.TEXT_DOCUMENT_DID_OPEN,
-            UseSingleObjectParameterDeserialization = true
-        )]
-        public void DidOpen(JsonNode? parameters) =>
-            server._notifications.Enqueue((LspMethods.TEXT_DOCUMENT_DID_OPEN, parameters));
-
-        [JsonRpcMethod(
-            LspMethods.TEXT_DOCUMENT_DID_CHANGE,
-            UseSingleObjectParameterDeserialization = true
-        )]
-        public void DidChange(JsonNode? parameters) =>
-            server._notifications.Enqueue((LspMethods.TEXT_DOCUMENT_DID_CHANGE, parameters));
-
         // Roslyn answers an object, so a handler that ignores the method leaves the extension inactive
         [JsonRpcMethod(
             LspMethods.SERVER_ACTIVATE_EXTENSION,
@@ -224,69 +256,6 @@ internal sealed class FakeRoslynServer : IRoslynServer
         )]
         public async Task<JsonNode?> ActivateExtensionAsync(JsonNode? parameters) =>
             await server.Handle(LspMethods.SERVER_ACTIVATE_EXTENSION, parameters) as JsonObject;
-
-        [JsonRpcMethod(
-            LspMethods.TEXT_DOCUMENT_DISPATCH_EXTENSION_MESSAGE,
-            UseSingleObjectParameterDeserialization = true
-        )]
-        public Task<JsonNode?> DispatchExtensionMessageAsync(
-            JsonNode? parameters,
-            CancellationToken cancellationToken
-        ) =>
-            server
-                .Handle(LspMethods.TEXT_DOCUMENT_DISPATCH_EXTENSION_MESSAGE, parameters)
-                .WaitAsync(cancellationToken);
-
-        [JsonRpcMethod(
-            LspMethods.TEXT_DOCUMENT_RENAME,
-            UseSingleObjectParameterDeserialization = true
-        )]
-        public Task<JsonNode?> RenameAsync(JsonNode? parameters) =>
-            server.Handle(LspMethods.TEXT_DOCUMENT_RENAME, parameters);
-
-        [JsonRpcMethod(
-            LspMethods.WORKSPACE_WILL_RENAME_FILES,
-            UseSingleObjectParameterDeserialization = true
-        )]
-        public Task<JsonNode?> WillRenameFilesAsync(JsonNode? parameters) =>
-            server.Handle(LspMethods.WORKSPACE_WILL_RENAME_FILES, parameters);
-
-        [JsonRpcMethod(LspMethods.WORKSPACE_SYMBOL, UseSingleObjectParameterDeserialization = true)]
-        public Task<JsonNode?> WorkspaceSymbolAsync(JsonNode? parameters) =>
-            server.Handle(LspMethods.WORKSPACE_SYMBOL, parameters);
-
-        [JsonRpcMethod(
-            LspMethods.TEXT_DOCUMENT_DOCUMENT_SYMBOL,
-            UseSingleObjectParameterDeserialization = true
-        )]
-        public Task<JsonNode?> DocumentSymbolAsync(JsonNode? parameters) =>
-            server.Handle(LspMethods.TEXT_DOCUMENT_DOCUMENT_SYMBOL, parameters);
-
-        [JsonRpcMethod(
-            LspMethods.TEXT_DOCUMENT_DEFINITION,
-            UseSingleObjectParameterDeserialization = true
-        )]
-        public Task<JsonNode?> DefinitionAsync(JsonNode? parameters) =>
-            server.Handle(LspMethods.TEXT_DOCUMENT_DEFINITION, parameters);
-
-        [JsonRpcMethod(
-            LspMethods.TEXT_DOCUMENT_IMPLEMENTATION,
-            UseSingleObjectParameterDeserialization = true
-        )]
-        public Task<JsonNode?> ImplementationAsync(JsonNode? parameters) =>
-            server.Handle(LspMethods.TEXT_DOCUMENT_IMPLEMENTATION, parameters);
-
-        [JsonRpcMethod(
-            LspMethods.TEXT_DOCUMENT_REFERENCES,
-            UseSingleObjectParameterDeserialization = true
-        )]
-        public Task<JsonNode?> ReferencesAsync(
-            JsonNode? parameters,
-            CancellationToken cancellationToken
-        ) =>
-            server
-                .Handle(LspMethods.TEXT_DOCUMENT_REFERENCES, parameters)
-                .WaitAsync(cancellationToken);
 
         [JsonRpcMethod(
             LspMethods.TEXT_DOCUMENT_HOVER,
@@ -297,95 +266,6 @@ internal sealed class FakeRoslynServer : IRoslynServer
             _ = parameters;
             return new JsonObject { ["contents"] = server.HoverContents.DeepClone() };
         }
-
-        [JsonRpcMethod(
-            LspMethods.TEXT_DOCUMENT_DOCUMENT_HIGHLIGHT,
-            UseSingleObjectParameterDeserialization = true
-        )]
-        public Task<JsonNode?> DocumentHighlightAsync(JsonNode? parameters) =>
-            server.Handle(LspMethods.TEXT_DOCUMENT_DOCUMENT_HIGHLIGHT, parameters);
-
-        [JsonRpcMethod(
-            LspMethods.TEXT_DOCUMENT_DIAGNOSTIC,
-            UseSingleObjectParameterDeserialization = true
-        )]
-        public Task<JsonNode?> DiagnosticAsync(JsonNode? parameters) =>
-            server.Handle(LspMethods.TEXT_DOCUMENT_DIAGNOSTIC, parameters);
-
-        [JsonRpcMethod(
-            LspMethods.TEXT_DOCUMENT_GET_PROJECT_CONTEXTS,
-            UseSingleObjectParameterDeserialization = true
-        )]
-        public Task<JsonNode?> ProjectContextsAsync(
-            JsonNode? parameters,
-            CancellationToken cancellationToken
-        ) =>
-            server
-                .Handle(LspMethods.TEXT_DOCUMENT_GET_PROJECT_CONTEXTS, parameters)
-                .WaitAsync(cancellationToken);
-
-        [JsonRpcMethod(
-            LspMethods.TEXT_DOCUMENT_CODE_ACTION,
-            UseSingleObjectParameterDeserialization = true
-        )]
-        public Task<JsonNode?> CodeActionAsync(JsonNode? parameters) =>
-            server.Handle(LspMethods.TEXT_DOCUMENT_CODE_ACTION, parameters);
-
-        [JsonRpcMethod(
-            LspMethods.TEXT_DOCUMENT_PREPARE_CALL_HIERARCHY,
-            UseSingleObjectParameterDeserialization = true
-        )]
-        public Task<JsonNode?> PrepareCallHierarchyAsync(JsonNode? parameters) =>
-            server.Handle(LspMethods.TEXT_DOCUMENT_PREPARE_CALL_HIERARCHY, parameters);
-
-        [JsonRpcMethod(
-            LspMethods.CALL_HIERARCHY_INCOMING_CALLS,
-            UseSingleObjectParameterDeserialization = true
-        )]
-        public Task<JsonNode?> IncomingCallsAsync(JsonNode? parameters) =>
-            server.Handle(LspMethods.CALL_HIERARCHY_INCOMING_CALLS, parameters);
-
-        [JsonRpcMethod(
-            LspMethods.CALL_HIERARCHY_OUTGOING_CALLS,
-            UseSingleObjectParameterDeserialization = true
-        )]
-        public Task<JsonNode?> OutgoingCallsAsync(JsonNode? parameters) =>
-            server.Handle(LspMethods.CALL_HIERARCHY_OUTGOING_CALLS, parameters);
-
-        [JsonRpcMethod(
-            LspMethods.TEXT_DOCUMENT_PREPARE_TYPE_HIERARCHY,
-            UseSingleObjectParameterDeserialization = true
-        )]
-        public Task<JsonNode?> PrepareTypeHierarchyAsync(JsonNode? parameters) =>
-            server.Handle(LspMethods.TEXT_DOCUMENT_PREPARE_TYPE_HIERARCHY, parameters);
-
-        [JsonRpcMethod(
-            LspMethods.TYPE_HIERARCHY_SUPERTYPES,
-            UseSingleObjectParameterDeserialization = true
-        )]
-        public Task<JsonNode?> SupertypesAsync(JsonNode? parameters) =>
-            server.Handle(LspMethods.TYPE_HIERARCHY_SUPERTYPES, parameters);
-
-        [JsonRpcMethod(
-            LspMethods.TYPE_HIERARCHY_SUBTYPES,
-            UseSingleObjectParameterDeserialization = true
-        )]
-        public Task<JsonNode?> SubtypesAsync(JsonNode? parameters) =>
-            server.Handle(LspMethods.TYPE_HIERARCHY_SUBTYPES, parameters);
-
-        [JsonRpcMethod(
-            LspMethods.CODE_ACTION_RESOLVE_FIX_ALL,
-            UseSingleObjectParameterDeserialization = true
-        )]
-        public Task<JsonNode?> ResolveFixAllAsync(JsonNode? parameters) =>
-            server.Handle(LspMethods.CODE_ACTION_RESOLVE_FIX_ALL, parameters);
-
-        [JsonRpcMethod(
-            LspMethods.WORKSPACE_EXECUTE_COMMAND,
-            UseSingleObjectParameterDeserialization = true
-        )]
-        public Task<JsonNode?> WorkspaceExecuteCommandAsync(JsonNode? parameters) =>
-            server.Handle(LspMethods.WORKSPACE_EXECUTE_COMMAND, parameters);
 
         [JsonRpcMethod(LspMethods.SHUTDOWN)]
         public Task ShutdownAsync() => server.OnShutdown();

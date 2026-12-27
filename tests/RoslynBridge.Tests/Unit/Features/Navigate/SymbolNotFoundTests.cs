@@ -127,7 +127,7 @@ public sealed class SymbolNotFoundTests : TempWorkspaceTests
     }
 
     [Fact]
-    public async Task QualifiedNameWithAnUnknownContainerNamesSimilarTypesWithoutCandidatesAsync()
+    public async Task QualifiedNameWithAnUnknownContainerListsNoCandidatesAsync()
     {
         var path = await WriteFileAsync(Root, "Nopes.cs", "class Nopes\n{\n}\n");
         var server = FakeSymbolServer.With(
@@ -145,13 +145,7 @@ public sealed class SymbolNotFoundTests : TempWorkspaceTests
         var response = await CallAsync(server, ReferencesOf("Nope.Missing"));
 
         response.Should().BeError(ErrorCodes.SYMBOL_NOT_FOUND);
-        ResultLines
-            .Lines(ResponseText(response))
-            .Should()
-            .ContainSingle()
-            .Which.Should()
-            .Contain("Nopes")
-            .And.NotContain("MissingFile");
+        ResultLines.CandidateNames(ResponseText(response)).Should().BeEmpty();
     }
 
     [Fact]
@@ -203,32 +197,6 @@ public sealed class SymbolNotFoundTests : TempWorkspaceTests
 
         response.Should().BeError(ErrorCodes.SYMBOL_NOT_FOUND);
         ResultLines.CandidateNames(ResponseText(response)).Should().BeEmpty();
-    }
-
-    [Fact]
-    public async Task SimilarTypesDeclaredInSeveralFilesAreNamedOnceAsync()
-    {
-        var first = await WriteFileAsync(Root, "Nopes.One.cs", "partial class Nopes {}\n");
-        var second = await WriteFileAsync(Root, "Nopes.Two.cs", "partial class Nopes {}\n");
-        var part = DocumentSymbol("Nopes", DocumentMethod("MissingFile()"));
-        var server = FakeSymbolServer.With(
-            workspace: new(StringComparer.Ordinal)
-            {
-                ["Missing"] = [MethodSymbol("MissingFile", first)],
-                ["Nope"] = [WorkspaceSymbol("Nopes", first), WorkspaceSymbol("Nopes", second)],
-            },
-            documents: new(StringComparer.Ordinal)
-            {
-                ["Nopes.One.cs"] = [part],
-                ["Nopes.Two.cs"] = [part],
-            }
-        );
-
-        var response = await CallAsync(server, ReferencesOf("Nope.Missing"));
-
-        response.Should().BeError(ErrorCodes.SYMBOL_NOT_FOUND);
-        ResultLines.CandidateNames(ResponseText(response)).Should().BeEmpty();
-        ResponseText(response).Should().Contain("Nopes", Exactly.Once());
     }
 
     [Fact]

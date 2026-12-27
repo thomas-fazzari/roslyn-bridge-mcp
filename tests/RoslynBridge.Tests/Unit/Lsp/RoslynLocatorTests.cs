@@ -3,6 +3,7 @@
 
 using System.Runtime.InteropServices;
 using RoslynBridge.Lsp;
+using static RoslynBridge.Tests.Unit.TestHelpers;
 
 namespace RoslynBridge.Tests.Unit.Lsp;
 
@@ -57,7 +58,7 @@ public sealed class RoslynLocatorTests : TempWorkspaceTests
 
         FluentActions.Invoking(Find).Should().Throw<DirectoryNotFoundException>();
 
-        string Find() => Locator().FindDotnetRoot(root);
+        string Find() => Locator(CreateDotnetRoot("bridge")).FindDotnetRoot(root);
     }
 
     [Fact]
@@ -75,8 +76,8 @@ public sealed class RoslynLocatorTests : TempWorkspaceTests
     public void ServerOnPathWinsOverDotnetTools()
     {
         var bin = Directory.CreateDirectory(Path.Combine(Root, "bin")).FullName;
-        var server = CreateFile(Path.Combine(bin, Server));
-        CreateFile(Path.Combine(Root, ".dotnet", "tools", Server));
+        var server = CreateEmptyFile(Path.Combine(bin, ServerExecutable));
+        CreateEmptyFile(Path.Combine(Root, ".dotnet", "tools", ServerExecutable));
         _environment["PATH"] = bin;
 
         Locator().FindServer(explicitPath: null).Should().Be(server);
@@ -85,7 +86,7 @@ public sealed class RoslynLocatorTests : TempWorkspaceTests
     [Fact]
     public void ServerFallsBackToDotnetTools()
     {
-        var server = CreateFile(Path.Combine(Root, ".dotnet", "tools", Server));
+        var server = CreateEmptyFile(Path.Combine(Root, ".dotnet", "tools", ServerExecutable));
 
         Locator().FindServer(explicitPath: null).Should().Be(server);
     }
@@ -93,19 +94,12 @@ public sealed class RoslynLocatorTests : TempWorkspaceTests
     [Fact]
     public void SymlinkedToolLaunchesTheServerBinaryBesideIt()
     {
-        var tool = CreateFile(Path.Combine(Root, "store", Server));
-        var server = CreateFile(
+        var tool = CreateEmptyFile(Path.Combine(Root, "store", ServerExecutable));
+        var server = CreateEmptyFile(
             Path.Combine(Root, "store", Executable(RoslynLocator.SERVER_BINARY_NAME))
         );
         var bin = Directory.CreateDirectory(Path.Combine(Root, "bin")).FullName;
-        try
-        {
-            File.CreateSymbolicLink(Path.Combine(bin, Server), tool);
-        }
-        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
-        {
-            Assert.Skip("Creating symbolic links needs privileges on this machine.");
-        }
+        CreateFileLink(Path.Combine(bin, ServerExecutable), tool);
 
         _environment["PATH"] = bin;
 
@@ -139,13 +133,6 @@ public sealed class RoslynLocatorTests : TempWorkspaceTests
         environment["PATH"].Should().Be($"{root}{Path.PathSeparator}/usr/bin");
     }
 
-    private static string Dotnet => Executable("dotnet");
-
-    private static string Server => Executable(RoslynLocator.SERVER_NAME);
-
-    private static string Executable(string name) =>
-        OperatingSystem.IsWindows() ? $"{name}.exe" : name;
-
     private RoslynLocator Locator(string? bridgeRoot = null) =>
         new(
             name => _environment.GetValueOrDefault(name),
@@ -159,14 +146,7 @@ public sealed class RoslynLocatorTests : TempWorkspaceTests
         Directory.CreateDirectory(Path.Combine(root, "host", "fxr", runtime));
         Directory.CreateDirectory(Path.Combine(root, "shared", "Microsoft.NETCore.App", runtime));
         Directory.CreateDirectory(Path.Combine(root, "sdk", "10.0.100"));
-        CreateFile(Path.Combine(root, Dotnet));
+        CreateEmptyFile(Path.Combine(root, Executable("dotnet")));
         return root;
-    }
-
-    private static string CreateFile(string path)
-    {
-        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-        File.WriteAllText(path, string.Empty);
-        return path;
     }
 }

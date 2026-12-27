@@ -11,7 +11,7 @@ namespace RoslynBridge.Tests.Integration.Roslyn;
 public sealed partial class RoslynMcpTests
 {
     [Fact(Explicit = true, Timeout = TEST_TIMEOUT_MILLISECONDS)]
-    public async Task RenamesFilesOnlyWhenRoslynAdvertisesSupportAsync()
+    public async Task RenamesAFileAsync()
     {
         const string DESTINATION = "Application/RenamedGreeter.cs";
         var cancellationToken = TestContext.Current.CancellationToken;
@@ -26,22 +26,6 @@ public sealed partial class RoslynMcpTests
             NewName = DESTINATION,
         };
 
-        var capabilities = JsonNode.Parse(
-            await workspace.CallAsync(new LspRequest { Action = LspAction.Capabilities })
-        );
-        if (capabilities?["workspace"]?["fileOperations"]?["willRename"] is null)
-        {
-            var original = await workspace.ReadFileAsync(IMPLEMENTATION_TEST_FILE);
-            var rejected = await workspace.CallRawAsync(request);
-            rejected.Should().BeError(ErrorCodes.INVALID_REQUEST);
-            (await workspace.ReadFileAsync(IMPLEMENTATION_TEST_FILE)).Should().Be(original);
-            File.Exists(workspace.FilePath(DESTINATION)).Should().BeFalse();
-            TestContext.Current.TestOutputHelper!.WriteLine(
-                "Roslyn did not advertise file rename support. Refusal preserved the source."
-            );
-            return;
-        }
-
         var preview = await workspace.CallAsync(request);
         File.Exists(workspace.FilePath(IMPLEMENTATION_TEST_FILE)).Should().BeTrue();
         File.Exists(workspace.FilePath(DESTINATION)).Should().BeFalse();
@@ -55,9 +39,6 @@ public sealed partial class RoslynMcpTests
             await workspace.AtAsync(LspAction.Implementation, CONTRACT_TEST_FILE, "Greet(")
         );
         implementation.Should().HaveSingleLocation(DESTINATION);
-        TestContext.Current.TestOutputHelper!.WriteLine(
-            "Roslyn advertised file rename support. Preview, apply and navigation to the new path passed."
-        );
     }
 
     [Fact(Explicit = true, Timeout = TEST_TIMEOUT_MILLISECONDS)]
@@ -216,6 +197,9 @@ public sealed partial class RoslynMcpTests
         );
 
         applied.Should().BeApplied();
-        (await workspace.ReadFileAsync(FILE)).Should().NotContain("using");
+        (await workspace.ReadFileAsync(FILE))
+            .ReplaceLineEndings("\n")
+            .Should()
+            .Be("namespace Sample.Application;\n\npublic static class Usings;\n");
     }
 }

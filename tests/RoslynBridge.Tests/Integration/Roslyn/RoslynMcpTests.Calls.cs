@@ -2,7 +2,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 using RoslynBridge.Contracts;
-using RoslynBridge.Tests.Assertions;
 using static RoslynBridge.Tests.Assertions.ResultLines;
 
 namespace RoslynBridge.Tests.Integration.Roslyn;
@@ -129,7 +128,15 @@ public sealed partial class RoslynMcpTests
             new LspRequest { Action = LspAction.Callers, Symbol = "Greeter.Greet" }
         );
 
-        callers.Should().HaveSingleLocation(CONSUMER_TEST_FILE);
+        callers
+            .Should()
+            .Be(
+                $"""
+                {CONSUMER_TEST_FILE}:7:26 method Sample.Application.Consumer.Run(IGreeter)
+                  through IGreeter.Greet(string)
+                  calls 7:59
+                """
+            );
     }
 
     [Fact(Explicit = true, Timeout = TEST_TIMEOUT_MILLISECONDS)]

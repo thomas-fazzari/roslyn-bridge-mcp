@@ -3,9 +3,8 @@
 
 using ModelContextProtocol.Protocol;
 using RoslynBridge.Contracts;
-using RoslynBridge.Lsp;
 using RoslynBridge.Lsp.Protocol;
-using RoslynBridge.Settings;
+using RoslynBridge.Tests.Assertions;
 using static RoslynBridge.Tests.Fakes.LspLocationJson;
 using static RoslynBridge.Tests.Fakes.LspSymbolJson;
 using static RoslynBridge.Tests.Unit.TestHelpers;
@@ -24,10 +23,10 @@ public sealed class NavigateToolTests : TempWorkspaceTests
         await using var session = CreateSession(
             Root,
             FakeServer(server =>
-                server.Handle = (_, _) => Task.FromResult<JsonNode?>(FiveReferences())
+                server.Handle = (_, _) => Task.FromResult<JsonNode?>(FiveReferences(Root))
             )
         );
-        using var tool = CreateTool(session);
+        using var tool = CreateTool(Root, session);
         var request = ReferencesAt(1) with { Limit = 2 };
 
         var first = await tool.ExecuteAsync(request, TestCt);
@@ -85,7 +84,7 @@ public sealed class NavigateToolTests : TempWorkspaceTests
                     )
             )
         );
-        using var tool = CreateTool(session);
+        using var tool = CreateTool(Root, session);
 
         var document = await tool.ExecuteAsync(
             new LspRequest { Action = LspAction.Symbols, File = "Box.cs" },
@@ -128,7 +127,7 @@ public sealed class NavigateToolTests : TempWorkspaceTests
                     : new JsonArray(HOVER_MARKDOWN)
             )
         );
-        using var tool = CreateTool(session);
+        using var tool = CreateTool(Root, session);
 
         var response = await tool.ExecuteAsync(
             new LspRequest
@@ -152,7 +151,10 @@ public sealed class NavigateToolTests : TempWorkspaceTests
         var none = await DefinitionAnsweredWithAsync(definitions: null);
         var empty = await DefinitionAnsweredWithAsync(new JsonArray());
 
-        ResponseText(empty).Should().Be(ResponseText(none));
+        none.Should().BeSuccessful();
+        empty.Should().BeSuccessful();
+        ResponseText(none).Should().Be("no locations");
+        ResponseText(empty).Should().Be("no locations");
     }
 
     [Fact]
@@ -190,7 +192,7 @@ public sealed class NavigateToolTests : TempWorkspaceTests
                     )
             )
         );
-        using var tool = CreateTool(session);
+        using var tool = CreateTool(Root, session);
         var request = new LspRequest
         {
             Action = LspAction.Impact,
@@ -242,7 +244,7 @@ public sealed class NavigateToolTests : TempWorkspaceTests
                     )
             )
         );
-        using var tool = CreateTool(session);
+        using var tool = CreateTool(Root, session);
 
         var response = await tool.ExecuteAsync(
             new LspRequest
@@ -343,7 +345,7 @@ public sealed class NavigateToolTests : TempWorkspaceTests
                     )
             )
         );
-        using var tool = CreateTool(session);
+        using var tool = CreateTool(Root, session);
 
         var response = await tool.ExecuteAsync(
             new LspRequest
@@ -373,7 +375,7 @@ public sealed class NavigateToolTests : TempWorkspaceTests
                     )
             )
         );
-        using var tool = CreateTool(session);
+        using var tool = CreateTool(Root, session);
         return await tool.ExecuteAsync(
             new LspRequest
             {
@@ -385,19 +387,4 @@ public sealed class NavigateToolTests : TempWorkspaceTests
             TestCt
         );
     }
-
-    private static LspRequest ReferencesAt(int line) =>
-        new()
-        {
-            Action = LspAction.References,
-            File = SOURCE_FILE,
-            Line = line,
-            Character = 1,
-        };
-
-    private JsonArray FiveReferences() =>
-        [.. Enumerable.Range(0, 5).Select(line => Location(Path.Combine(Root, "Found.cs"), line))];
-
-    private ToolClient CreateTool(RoslynSession session, BridgeOptions? options = null) =>
-        TestHelpers.CreateTool(Root, session, options);
 }

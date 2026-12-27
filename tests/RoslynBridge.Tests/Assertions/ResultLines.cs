@@ -19,7 +19,7 @@ internal static partial class ResultLines
     public static string[] CandidateNames(string response) =>
         [.. Lines(response).Skip(1).Select(line => line.Split(' ', 3)[2])];
 
-    // Result lines that are not indented details, totals or notes start with a workspace file
+    // Excludes indented details, truncation or incomplete notes and diagnostic summaries
     public static bool IsFileLine(string line) =>
         !line.StartsWith(' ', StringComparison.Ordinal)
         && !line.StartsWith("truncated:", StringComparison.Ordinal)
@@ -36,6 +36,16 @@ internal static partial class ResultLines
     public static string[] Locations(string response) =>
         [.. Lines(response).Where(IsFileLine).Select(FileOf)];
 
+    public static bool IsSingleLocation(string response, string file)
+    {
+        if (response.StartsWith(' ', StringComparison.Ordinal))
+            return false;
+
+        var prefix = file + " ";
+        return response.StartsWith(prefix, StringComparison.Ordinal)
+            && SinglePositionPattern().IsMatch(response[prefix.Length..]);
+    }
+
     [GeneratedRegex(
         @"^(?<checked>\d+) files? checked, (?:no diagnostics|(?<total>\d+) diagnostics? in (?<files>\d+) files?)(?:, (?<below>\d+) below the severity)?$",
         RegexOptions.None,
@@ -45,4 +55,7 @@ internal static partial class ResultLines
 
     [GeneratedRegex(@":\d+:\d+$", RegexOptions.ExplicitCapture, REGEX_TIMEOUT_MILLISECONDS)]
     private static partial Regex PositionSuffixPattern();
+
+    [GeneratedRegex(@"\A\d+:\d+\z", RegexOptions.None, REGEX_TIMEOUT_MILLISECONDS)]
+    private static partial Regex SinglePositionPattern();
 }
