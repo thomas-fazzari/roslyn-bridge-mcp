@@ -1,0 +1,10 @@
+{
+  "mcpServers": {
+    "roslyn-dev": {
+      "command": "/absolute/path/to/roslyn-codex-lsp/artifacts/dev-tool/RoslynBridge",
+      "env": {
+        "DOTNET_ROOT": "/absolute/path/to/dotnet"
+      }
+    }
+  }
+}

@@ -44,7 +44,7 @@ The brackets pin the exact version. Without them, `0.0.0-dev` is a minimum and N
 
 `mise run inspect` builds the Debug configuration and opens the [MCP Inspector](https://github.com/modelcontextprotocol/inspector) on it. Set `WORKSPACE` to open another C# workspace. After a change, run `mise run build` and select **Restart** in the Inspector.
 
-`mise run dev-tool` publishes a snapshot of the server to `artifacts/dev-tool`. Point an MCP client at `artifacts/dev-tool/RoslynBridge`, and reconnect it after each new snapshot. A build does not change the snapshot, so the client keeps working while the code does not compile.
+`mise run dev-tool` publishes a snapshot of the server to `artifacts/dev-tool`. Point an MCP client at `artifacts/dev-tool/RoslynBridge`, as in `.agents/mcp.example.json`, and reconnect it after each new snapshot. A build does not change the snapshot, so the client keeps working while the code does not compile.
 
 [bench/README.md](bench/README.md) explains how to run the benchmarks and read their results.
 

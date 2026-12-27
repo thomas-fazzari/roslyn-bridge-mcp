@@ -31,14 +31,13 @@
 !/.github/workflows/
 !/.github/workflows/docs.yml
 !/.github/workflows/ci.yml
-!/.pi/
-!/.pi/extensions/
-!/.pi/extensions/format.ts
-!/.pi/skills/
-!/.pi/skills/git-workflow/
-!/.pi/skills/git-workflow/SKILL.md
-!/.pi/skills/roslyn/
-!/.pi/skills/roslyn/SKILL.md
+!/.agents/
+!/.agents/mcp.example.json
+!/.agents/skills/
+!/.agents/skills/**
+!/.claude/
+!/.claude/skills/
+!/.claude/skills/*
 
 !/src/
 !/src/**
