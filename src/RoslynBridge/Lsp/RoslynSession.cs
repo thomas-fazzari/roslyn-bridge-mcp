@@ -21,7 +21,7 @@ internal sealed partial class RoslynSession(
     ILogger<RoslynSession> logger
 ) : IAsyncDisposable
 {
-    private SessionState _state = new Stopped();
+    private volatile SessionState _state = new Stopped();
 
     /// <summary>
     /// What Roslyn advertised, or null without a connection.
@@ -35,29 +35,12 @@ internal sealed partial class RoslynSession(
 
     public bool IsRunning => CurrentConnection?.IsAlive is true;
 
-    public bool IsLoading => _state is Launching or Initializing;
+    public bool IsLoading => _state.IsLoading;
 
     public bool IsReady => _state is Ready { Connection.IsAlive: true };
 
-    /// <summary>
-    /// The latest unfinished progress while the workspace loads, otherwise null.
-    /// </summary>
-    public LoadProgress? Progress =>
-        _state switch
-        {
-            Initializing { Connection.Progress: var progress } => progress,
-            Stopped or Launching or Ready or Failed or Disposed => null,
-        };
-
-    /// <summary>
-    /// The load errors and warnings of the current Roslyn process, as of its last load attempt.
-    /// </summary>
-    public ImmutableArray<ProjectIssue> ProjectIssues => CurrentConnection?.ProjectIssues ?? [];
-
-    /// <summary>
-    /// Why the file watcher stopped, otherwise null. The bridge then scans the workspace before each call.
-    /// </summary>
-    public string? WatcherFailure => CurrentConnection?.Documents.WatcherFailure;
+    // Status bypasses the gate. Read once to avoid mixing sessions during a reload.
+    public SessionState State => _state;
 
     /// <summary>
     /// The connection of the current Roslyn process. Read it again after a reload.
@@ -148,7 +131,7 @@ internal sealed partial class RoslynSession(
             // Load may finish between the timeout and this check
             return startup.IsCompleted
                 ? await startup
-                : new ToolError(ErrorCodes.LOADING, LoadingMessage(Progress));
+                : new ToolError(ErrorCodes.LOADING, LoadingMessage(_state.Progress));
         }
     }
 
@@ -238,13 +221,7 @@ internal sealed partial class RoslynSession(
         }
     }
 
-    private RoslynConnection? CurrentConnection =>
-        _state switch
-        {
-            Initializing { Connection: var connection } => connection,
-            Ready { Connection: var connection } => connection,
-            Stopped or Launching or Failed or Disposed => null,
-        };
+    private RoslynConnection? CurrentConnection => _state.CurrentConnection;
 
     private static SessionLoad? LoadOf(SessionState state) =>
         state switch
@@ -326,6 +303,23 @@ internal sealed partial class RoslynSession(
 
 internal closed record SessionState
 {
+    internal bool IsLoading => this is Launching or Initializing;
+
+    internal RoslynConnection? CurrentConnection =>
+        this switch
+        {
+            Initializing { Connection: var connection } => connection,
+            Ready { Connection: var connection } => connection,
+            Stopped or Launching or Failed or Disposed => null,
+        };
+
+    internal LoadProgress? Progress =>
+        this switch
+        {
+            Initializing { Connection.Progress: var progress } => progress,
+            Stopped or Launching or Ready or Failed or Disposed => null,
+        };
+
     internal sealed record Stopped : SessionState;
 
     /// <summary>

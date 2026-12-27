@@ -76,7 +76,6 @@ internal static class NavigationActions
                 NavigationAction.Reads => LspAction.Reads,
                 NavigationAction.Writes => LspAction.Writes,
                 NavigationAction.Expression => LspAction.Expression,
-                _ => throw new ArgumentOutOfRangeException(nameof(action)),
             };
     }
 }

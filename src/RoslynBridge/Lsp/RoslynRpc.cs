@@ -32,15 +32,35 @@ internal sealed partial class RoslynRpc(
     private readonly StringBuilder _stderrTail = new();
     private readonly Lock _stderrLock = new();
     private readonly CancellationTokenSource _lifetime = new();
-    private JsonRpc? _rpc;
+
+    // Status reads both outside the call gate
+    private volatile JsonRpc? _rpc;
+    private volatile bool _restartRequired;
     private Task? _stderrTask;
 
-    private bool _restartRequired;
+    public bool IsAlive
+    {
+        get
+        {
+            if (
+                _restartRequired
+                || _rpc is not { IsDisposed: false, Completion.IsCompleted: false } rpc
+            )
+            {
+                return false;
+            }
 
-    public bool IsAlive =>
-        !_restartRequired
-        && !server.HasExited
-        && _rpc is { IsDisposed: false, Completion.IsCompleted: false };
+            try
+            {
+                return !server.HasExited;
+            }
+            catch (InvalidOperationException) when (rpc.IsDisposed)
+            {
+                // A reload can dispose the process while status reads the previous session.
+                return false;
+            }
+        }
+    }
 
     private JsonRpc Rpc =>
         _rpc ?? throw new InvalidOperationException("The Roslyn connection is not started.");

@@ -24,43 +24,45 @@ internal sealed partial class NavigateHandler
             position,
             cancellationToken
         );
-        if (lookup.IsError(out var error, out var references))
-            return error;
-
-        if (references.Found)
+        return lookup switch
         {
-            var reading = references.Locations.FindLocations(paths, skipGenerated: true);
-            if (reading.IsError(out var readError, out var read))
-                return readError;
+            ExtensionReferences found => ReadReferences(found),
+            UseLspRequest => await RequestReferencesAsync(position, cancellationToken),
+            ToolError error => error,
+        };
+    }
 
-            var writing = references.Written.FindLocations(paths, skipGenerated: true);
-            return writing.IsError(out var writtenError, out var written)
-                ? writtenError
-                : new FoundReferences(
-                    read with
-                    {
-                        Generated = references.Generated,
-                    },
-                    [.. written.Positions],
-                    references.Unbound.InactiveFiles(paths)
-                );
-        }
+    private Result<FoundReferences> ReadReferences(ExtensionReferences references)
+    {
+        var reading = references.Locations.FindLocations(paths, skipGenerated: true);
+        if (reading.IsError(out var readError, out var read))
+            return readError;
 
+        var writing = references.Written.FindLocations(paths, skipGenerated: true);
+        return writing.Map(written => new FoundReferences(
+            read with
+            {
+                Generated = references.Generated,
+            },
+            [.. written.Positions],
+            references.Unbound.InactiveFiles(paths)
+        ));
+    }
+
+    private async Task<Result<FoundReferences>> RequestReferencesAsync(
+        DocumentPosition position,
+        CancellationToken cancellationToken
+    )
+    {
         // definition already gives the declaration, which would read as one more usage
         var response = await session.Connection.ReferencesAsync(
             position,
             includeDeclaration: false,
             cancellationToken
         );
-        if (response.IsError(out var requestError, out var result))
-            return requestError;
-
-        var located = result.FindLocations(paths, skipGenerated: true);
-        return located.Map(locations => new FoundReferences(
-            locations,
-            Written: null,
-            Unresolved: []
-        ));
+        return response
+            .Bind(result => result.FindLocations(paths, skipGenerated: true))
+            .Map(locations => new FoundReferences(locations, Written: null, Unresolved: []));
     }
 
     private async Task<Result<ToolResult>> AccessAsync(
@@ -69,7 +71,7 @@ internal sealed partial class NavigateHandler
         CancellationToken cancellationToken
     )
     {
-        var writes = request.Action is LspAction.Writes;
+        var writes = request.Action is NavigationAction.Writes;
         HashSet<SourceLocation> accessed;
         if (found.Written is { } written)
         {
@@ -94,7 +96,7 @@ internal sealed partial class NavigateHandler
         };
         var locations = matching.Page(request.Page) with
         {
-            Access = request.Action,
+            Access = request.Action.ToLspAction(),
             Unresolved = found.Unresolved,
         };
         return request.Context ? locations.WithSourceLines() : locations;

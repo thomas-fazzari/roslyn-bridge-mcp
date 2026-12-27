@@ -143,6 +143,30 @@ public sealed class ToolArgumentTests : IAsyncDisposable
         _launches.Should().Be(0);
     }
 
+    [Theory(Timeout = 30_000)]
+    [InlineData("navigate", """{"action":99,"symbol":"A"}""")]
+    [InlineData("edit", """{"action":99}""")]
+    [InlineData("lsp", """{"action":99}""")]
+    [InlineData("bulk_navigate", """{"queries":[{"action":99,"symbol":"A"}]}""")]
+    [InlineData("diagnostics", """{"severity":99}""")]
+    public async Task IntegerForAnEnumIsRejectedWithoutRunningTheToolAsync(
+        string tool,
+        string arguments
+    )
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        await using var server = await ToolServer.StartAsync(_root, _session, cancellationToken);
+
+        var response = await server.Client.CallToolAsync(
+            tool,
+            JsonSerializer.Deserialize<Dictionary<string, object?>>(arguments),
+            cancellationToken: cancellationToken
+        );
+
+        response.Should().BeError(ErrorCodes.INVALID_REQUEST);
+        _launches.Should().Be(0);
+    }
+
     public async ValueTask DisposeAsync()
     {
         await _session.DisposeAsync();

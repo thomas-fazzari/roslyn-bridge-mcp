@@ -33,15 +33,16 @@ internal sealed record SectionsReport(IReadOnlyList<ReportSection> Sections, str
     private string Block(ReportSection section, int budget)
     {
         var header = $"{Heading} {section.Label}";
-        return section.Result.IsError(out var error, out var value)
-            ? $"{header}\n{ResultText.Error(error)}\n"
-            : value switch
-            {
-                { IsEmpty: true } => $"{header}: none\n",
-                SectionsReport nested =>
-                    $"{header}\n{(nested with { Heading = Heading + "#" }).Render(budget)}\n",
-                _ => $"{header}\n{value.Render(budget)}\n",
-            };
+        if (section.Result.IsError(out var error, out var value))
+            return $"{header}\n{ResultText.Error(error)}\n";
+
+        if (value.IsEmpty)
+            return $"{header}: none\n";
+
+        if (value is SectionsReport nested)
+            value = nested with { Heading = Heading + "#" };
+
+        return $"{header}\n{value.Render(budget)}\n";
     }
 
     private string OmissionNote(int[] sizes, SortedSet<int> omitted) =>

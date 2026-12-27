@@ -48,7 +48,7 @@ internal sealed partial class RoslynExtension(RoslynRpc rpc, ILogger logger)
     /// <summary>
     /// Finds references inside Roslyn, without the batching delay of textDocument/references.
     /// </summary>
-    public Task<Result<ExtensionReferences>> FindReferencesAsync(
+    public Task<ExtensionLookup<ExtensionReferences>> FindReferencesAsync(
         DocumentPosition position,
         CancellationToken cancellationToken
     ) =>
@@ -61,7 +61,7 @@ internal sealed partial class RoslynExtension(RoslynRpc rpc, ILogger logger)
     /// <summary>
     /// Finds callers inside Roslyn, with the calls through base and interface members.
     /// </summary>
-    public Task<Result<ExtensionCalls>> FindCallersAsync(
+    public Task<ExtensionLookup<ExtensionCalls>> FindCallersAsync(
         DocumentPosition position,
         CancellationToken cancellationToken
     ) => DispatchWithFallbackAsync<ExtensionCalls>(CALLERS_MESSAGE, position, cancellationToken);
@@ -69,7 +69,7 @@ internal sealed partial class RoslynExtension(RoslynRpc rpc, ILogger logger)
     /// <summary>
     /// Finds callees inside Roslyn, with the calls that the compiler inserts without call syntax.
     /// </summary>
-    public Task<Result<ExtensionCalls>> FindCalleesAsync(
+    public Task<ExtensionLookup<ExtensionCalls>> FindCalleesAsync(
         DocumentPosition position,
         CancellationToken cancellationToken
     ) => DispatchWithFallbackAsync<ExtensionCalls>(CALLEES_MESSAGE, position, cancellationToken);
@@ -82,43 +82,55 @@ internal sealed partial class RoslynExtension(RoslynRpc rpc, ILogger logger)
         CancellationToken cancellationToken
     )
     {
-        var described = await DispatchDocumentMessageAsync<ExtensionExpression>(
-            EXPRESSION_MESSAGE,
-            position,
-            LspParameters.Position(position.Position),
-            disableOnFailure: false,
-            isOptional: false,
-            cancellationToken
+        if (!_activeDocumentMessages.ContainsKey(EXPRESSION_MESSAGE))
+            return HandlerUnavailable(EXPRESSION_MESSAGE);
+
+        var described = ReadAnswer<ExtensionExpression>(
+            await rpc.RequestAsync<ExtensionDispatch>(
+                LspMethods.TEXT_DOCUMENT_DISPATCH_EXTENSION_MESSAGE,
+                DocumentMessage(
+                    EXPRESSION_MESSAGE,
+                    position,
+                    LspParameters.Position(position.Position)
+                ),
+                cancellationToken
+            )
         );
-        return described is ToolError error && error.IsRoslynCancellation
+        if (described is not ToolError error)
+            return described;
+
+        return error.IsRoslynCancellation
             ? ToolError.InvalidLspData(
                 "Roslyn cancelled the description of the expression. Retry the call."
             )
-            : described;
+            : HandlerFailure(EXPRESSION_MESSAGE, error);
     }
 
     /// <summary>
     /// Completes the edit of textDocument/rename with the inactive code and a text that fits every framework.
     /// </summary>
     /// <param name="conflict">True when the edit of the LSP request has conflict markers.</param>
-    public Task<Result<ExtensionRename>> CompleteRenameAsync(
+    public async Task<Result<ExtensionRename>> CompleteRenameAsync(
         DocumentPosition position,
         string newName,
         bool conflict,
         CancellationToken cancellationToken
     )
     {
+        if (!_activeDocumentMessages.ContainsKey(RENAME_MESSAGE))
+            return HandlerUnavailable(RENAME_MESSAGE);
+
         var message = LspParameters.Position(position.Position);
         message["newName"] = newName;
         message["conflict"] = conflict;
-        return DispatchDocumentMessageAsync<ExtensionRename>(
-            RENAME_MESSAGE,
-            position,
-            message,
-            disableOnFailure: false,
-            isOptional: true,
-            cancellationToken
+        var completed = ReadAnswer<ExtensionRename>(
+            await rpc.RequestOptionalAsync<ExtensionDispatch>(
+                LspMethods.TEXT_DOCUMENT_DISPATCH_EXTENSION_MESSAGE,
+                DocumentMessage(RENAME_MESSAGE, position, message),
+                cancellationToken
+            )
         );
+        return completed is ToolError error ? HandlerFailure(RENAME_MESSAGE, error) : completed;
     }
 
     /// <summary>
@@ -210,74 +222,53 @@ internal sealed partial class RoslynExtension(RoslynRpc rpc, ILogger logger)
             },
             cancellationToken
         );
-        return dispatched
-            .Bind(ExtensionDispatch.ReadAnswer)
-            .Bind(answer => LspJson.Parse<EditCheck>(answer));
+        return ReadAnswer<EditCheck>(dispatched);
     }
 
-    // A failed or cancelled dispatch answers not found, which sends the caller to the LSP request
-    private async Task<Result<T>> DispatchWithFallbackAsync<T>(
+    // Disable a failed handler only if Roslyn did not cancel the request.
+    private async Task<ExtensionLookup<T>> DispatchWithFallbackAsync<T>(
         string messageName,
         DocumentPosition position,
         CancellationToken cancellationToken
     )
-        where T : IExtensionAnswer<T>
-    {
-        var dispatched = await DispatchDocumentMessageAsync<T>(
-            messageName,
-            position,
-            LspParameters.Position(position.Position),
-            disableOnFailure: true,
-            isOptional: false,
-            cancellationToken
-        );
-        return dispatched is ToolError { Code: ErrorCodes.LSP } ? T.NotFound : dispatched;
-    }
-
-    /// <summary>
-    /// A failure other than a cancellation disables the handler of <paramref name="messageName"/> for the session when <paramref name="disableOnFailure"/> is set.
-    /// </summary>
-    private async Task<Result<T>> DispatchDocumentMessageAsync<T>(
-        string messageName,
-        DocumentPosition position,
-        JsonObject message,
-        bool disableOnFailure,
-        bool isOptional,
-        CancellationToken cancellationToken
-    )
+        where T : class, IExtensionAnswer
     {
         if (!_activeDocumentMessages.ContainsKey(messageName))
-        {
-            return ToolError.InvalidLspData(
-                $"The Roslyn extension handler {messageName} is unavailable in this session."
-            );
-        }
+            return UseLspRequest.Instance;
 
+        var dispatched = ReadAnswer<T>(
+            await rpc.RequestAsync<ExtensionDispatch>(
+                LspMethods.TEXT_DOCUMENT_DISPATCH_EXTENSION_MESSAGE,
+                DocumentMessage(messageName, position, LspParameters.Position(position.Position)),
+                cancellationToken
+            )
+        );
+        if (!dispatched.IsError(out var error, out var answer))
+            return answer.Found ? answer : UseLspRequest.Instance;
+
+        if (error is not { Code: ErrorCodes.LSP })
+            return error;
+
+        if (!error.IsRoslynCancellation)
+            DisableHandler(messageName, error.Message);
+
+        return UseLspRequest.Instance;
+    }
+
+    private static JsonObject DocumentMessage(
+        string messageName,
+        DocumentPosition position,
+        JsonObject message
+    )
+    {
         var parameters = LspParameters.Document(position.Uri);
         parameters["messageName"] = messageName;
         parameters["message"] = message.ToJsonString();
-        const string METHOD = LspMethods.TEXT_DOCUMENT_DISPATCH_EXTENSION_MESSAGE;
-        var dispatched = isOptional
-            ? await rpc.RequestOptionalAsync<ExtensionDispatch>(
-                METHOD,
-                parameters,
-                cancellationToken
-            )
-            : await rpc.RequestAsync<ExtensionDispatch>(METHOD, parameters, cancellationToken);
-        if (dispatched.IsError(out var error, out var result))
-        {
-            return error is { Code: ErrorCodes.LSP } && !error.IsRoslynCancellation
-                ? DocumentMessageFailure(messageName, error.Message, disableOnFailure)
-                : error;
-        }
-
-        if (ExtensionDispatch.ReadAnswer(result).IsError(out var noAnswer, out var response))
-            return DocumentMessageFailure(messageName, noAnswer.Message, disableOnFailure);
-
-        return LspJson.Parse<T>(response).IsError(out var invalid, out var answer)
-            ? DocumentMessageFailure(messageName, invalid.Message, disableOnFailure)
-            : answer;
+        return parameters;
     }
+
+    private static Result<T> ReadAnswer<T>(Result<ExtensionDispatch?> dispatched) =>
+        dispatched.Bind(ExtensionDispatch.ReadAnswer).Bind(answer => LspJson.Parse<T>(answer));
 
     public async Task<Result> ActivateAsync(CancellationToken cancellationToken)
     {
@@ -333,15 +324,23 @@ internal sealed partial class RoslynExtension(RoslynRpc rpc, ILogger logger)
     }
 
     // A broken handler would fail every request the same way, so one warning per handler is enough
-    private ToolError DocumentMessageFailure(string messageName, string reason, bool disable)
+    private void DisableHandler(string messageName, string reason)
     {
-        if (disable && _activeDocumentMessages.TryRemove(messageName, out _))
+        if (_activeDocumentMessages.TryRemove(messageName, out _))
             LogExtensionFailed(logger, messageName, reason);
-
-        return ToolError.InvalidLspData(
-            $"The Roslyn extension handler {messageName} failed: {reason}"
-        );
     }
+
+    private static ToolError HandlerUnavailable(string messageName) =>
+        ToolError.InvalidLspData(
+            $"The Roslyn extension handler {messageName} is unavailable in this session."
+        );
+
+    private static ToolError HandlerFailure(string messageName, ToolError error) =>
+        error is { Code: ErrorCodes.LSP, IsRoslynCancellation: false }
+            ? ToolError.InvalidLspData(
+                $"The Roslyn extension handler {messageName} failed: {error.Message}"
+            )
+            : error;
 
     private static ToolError UnusedFailure(string reason) =>
         ToolError.InvalidLspData($"The Roslyn extension failed to list unused symbols: {reason}");

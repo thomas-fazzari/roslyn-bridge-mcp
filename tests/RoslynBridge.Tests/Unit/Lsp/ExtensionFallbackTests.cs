@@ -1,9 +1,11 @@
 // SPDX-FileCopyrightText: 2026 Thomas Fazzari
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+using Microsoft.Extensions.Time.Testing;
 using RoslynBridge.Contracts;
 using RoslynBridge.Lsp;
 using RoslynBridge.Lsp.Protocol;
+using RoslynBridge.Settings;
 using RoslynBridge.Tests.Assertions;
 using StreamJsonRpc;
 using static RoslynBridge.Tests.Fakes.LspLocationJson;
@@ -87,6 +89,54 @@ public sealed class ExtensionFallbackTests : TempWorkspaceTests
         ResponseText(first).Should().Be($"{FOUND_FILE} 1:1");
         ResponseText(second).Should().Be($"{FOUND_FILE} 1:1");
         dispatches.Should().Be(expectedDispatches);
+    }
+
+    [Fact(Timeout = 30_000)]
+    public async Task DispatchTimeoutDoesNotFallBackToReferencesAsync()
+    {
+        await WriteFileAsync(Root, SOURCE_FILE, "class A {}\n");
+        var time = new FakeTimeProvider();
+        var options = new BridgeOptions { WorkspaceRoot = Root };
+        var dispatched = new TaskCompletionSource(
+            TaskCreationOptions.RunContinuationsAsynchronously
+        );
+        var answer = new TaskCompletionSource<JsonNode?>(
+            TaskCreationOptions.RunContinuationsAsynchronously
+        );
+        var fallbacks = 0;
+        await using var session = CreateSession(
+            Root,
+            FakeServer(server =>
+                server.Handle = (method, _) =>
+                {
+                    if (method is LspMethods.TEXT_DOCUMENT_DISPATCH_EXTENSION_MESSAGE)
+                    {
+                        dispatched.SetResult();
+                        return answer.Task;
+                    }
+
+                    if (method is LspMethods.TEXT_DOCUMENT_REFERENCES)
+                        Interlocked.Increment(ref fallbacks);
+
+                    return Task.FromResult<JsonNode?>(
+                        method is LspMethods.SERVER_ACTIVATE_EXTENSION ? ActivatedHandlers() : null
+                    );
+                }
+            ),
+            options,
+            time
+        );
+        using var tool = CreateTool(Root, session);
+
+        var cancellationToken = TestContext.Current.CancellationToken;
+        var call = tool.ExecuteAsync(Request(LspAction.References), cancellationToken);
+        await dispatched.Task.WaitAsync(cancellationToken);
+        time.Advance(options.RequestTimeout);
+        var response = await call;
+        answer.SetResult(null);
+
+        response.Should().BeError(ErrorCodes.TIMEOUT);
+        fallbacks.Should().Be(0);
     }
 
     [Fact]

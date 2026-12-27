@@ -46,7 +46,10 @@ public sealed class WorkspaceEditServiceTests : TempWorkspaceTests
         var snapshot = Snapshot(Root);
         var edit = WorkspaceChanges(path, TextEdit(0, 6, 0, 10, "value"));
 
-        var result = (await service.ApplyAsync(Parse(edit), snapshot, TestCt)).Succeeded();
+        var result = (await service.ApplyAsync(Parse(edit), snapshot, TestCt))
+            .Value.Should()
+            .BeOfType<EditReceipt>()
+            .Subject;
 
         result.Applied.Should().BeTrue();
         var bytes = await File.ReadAllBytesAsync(path, TestCt);
@@ -88,10 +91,7 @@ public sealed class WorkspaceEditServiceTests : TempWorkspaceTests
         try
         {
             var result = await service.ApplyAsync(Parse(edit), snapshot, TestCt);
-            var failure = (result is ToolError error ? error : null)
-                .Should()
-                .BeOfType<EditFailure>()
-                .Subject;
+            var failure = result.Value.Should().BeOfType<EditFailure>().Subject;
 
             failure.Phase.Should().Be(EditApplicationPhase.Write);
             failure.FailedPath.Should().Be(Path.Combine("Nested", "Delete.cs"));
@@ -164,7 +164,10 @@ public sealed class WorkspaceEditServiceTests : TempWorkspaceTests
         rendered.Length.Should().BeLessThanOrEqualTo(ResultText.MAXIMUM_RESPONSE_CHARACTERS);
         await AssertFileTextAsync(Path.Combine(Root, "Source0.cs"), before);
 
-        var applied = (await service.ApplyAsync(Parse(edit), snapshot, TestCt)).Succeeded();
+        var applied = (await service.ApplyAsync(Parse(edit), snapshot, TestCt))
+            .Value.Should()
+            .BeOfType<EditReceipt>()
+            .Subject;
 
         applied.Applied.Should().BeTrue();
         applied.Operations.Should().HaveCount(FILE_COUNT);
@@ -192,7 +195,7 @@ public sealed class WorkspaceEditServiceTests : TempWorkspaceTests
         await AssertFileTextAsync(second, "class External {}");
         return;
 
-        Task<Result<EditReceipt>> Apply() => service.ApplyAsync(Parse(edit), snapshot, TestCt);
+        Task<EditOutcome> Apply() => service.ApplyAsync(Parse(edit), snapshot, TestCt);
     }
 
     [Fact]
@@ -208,7 +211,7 @@ public sealed class WorkspaceEditServiceTests : TempWorkspaceTests
         await AssertFileTextAsync(target, "class A {}");
         return;
 
-        Task<Result<EditReceipt>> Apply() =>
+        Task<EditOutcome> Apply() =>
             service.ApplyAsync(
                 Parse(WorkspaceChanges(target, TextEdit(0, 6, 0, 7, "C"))),
                 snapshot,
@@ -251,7 +254,7 @@ public sealed class WorkspaceEditServiceTests : TempWorkspaceTests
         await AssertFileTextAsync(target, "class B {}");
         return;
 
-        Task<Result<EditReceipt>> Apply() => service.ApplyAsync(Parse(edit), previewed, TestCt);
+        Task<EditOutcome> Apply() => service.ApplyAsync(Parse(edit), previewed, TestCt);
     }
 
     [Fact]
@@ -327,7 +330,10 @@ public sealed class WorkspaceEditServiceTests : TempWorkspaceTests
             RenameFile(destination, source)
         );
 
-        var result = (await service.ApplyAsync(Parse(edit), snapshot, TestCt)).Succeeded();
+        var result = (await service.ApplyAsync(Parse(edit), snapshot, TestCt))
+            .Value.Should()
+            .BeOfType<EditReceipt>()
+            .Subject;
 
         result.Operations.Should().BeEmpty();
         Directory.EnumerateFiles(Root).Select(Path.GetFileName).Should().Equal("Name.cs");
@@ -344,7 +350,7 @@ public sealed class WorkspaceEditServiceTests : TempWorkspaceTests
         await AssertFileTextAsync(source, "class A {}");
         return;
 
-        Task<Result<EditReceipt>> Apply() =>
+        Task<EditOutcome> Apply() =>
             service.ApplyAsync(
                 Parse(WorkspaceChanges(source, TextEdit(0, 6, 0, 7, "B"))),
                 snapshot,
@@ -366,7 +372,7 @@ public sealed class WorkspaceEditServiceTests : TempWorkspaceTests
         File.Exists(target).Should().BeFalse();
         return;
 
-        Task<Result<EditReceipt>> Apply() =>
+        Task<EditOutcome> Apply() =>
             service.ApplyAsync(Parse(DocumentChanges(CreateFile(target))), snapshot, TestCt);
     }
 
@@ -386,7 +392,7 @@ public sealed class WorkspaceEditServiceTests : TempWorkspaceTests
         await AssertFileTextAsync(source, "class Source {}");
         return;
 
-        Task<Result<EditReceipt>> Apply() =>
+        Task<EditOutcome> Apply() =>
             service.ApplyAsync(Parse(DocumentChanges(operation)), snapshot, TestCt);
     }
 
@@ -413,7 +419,7 @@ public sealed class WorkspaceEditServiceTests : TempWorkspaceTests
         File.Exists(target).Should().BeFalse();
         return;
 
-        Task<Result<EditReceipt>> Apply() =>
+        Task<EditOutcome> Apply() =>
             service.ApplyAsync(Parse(DocumentChanges(operation)), snapshot, TestCt);
     }
 
@@ -433,7 +439,7 @@ public sealed class WorkspaceEditServiceTests : TempWorkspaceTests
         await AssertFileTextAsync(target, "class Target {}");
         return;
 
-        Task<Result<EditReceipt>> Apply() =>
+        Task<EditOutcome> Apply() =>
             service.ApplyAsync(Parse(DocumentChanges(operation)), snapshot, TestCt);
     }
 
@@ -450,8 +456,10 @@ public sealed class WorkspaceEditServiceTests : TempWorkspaceTests
     private static WorkspaceEdit Parse(JsonObject edit) =>
         WorkspaceEdit.Parse(edit.Element()).Succeeded();
 
-    private static async Task AssertErrorAsync(
-        Func<Task<Result<EditReceipt>>> apply,
-        string code
-    ) => (await apply()).ErrorCode().Should().Be(code);
+    private static async Task AssertErrorAsync(Func<Task<EditOutcome>> apply, string code) =>
+        (await apply())
+            .Value.Should()
+            .BeOfType<EditRejected>()
+            .Subject.Error.Code.Should()
+            .Be(code);
 }

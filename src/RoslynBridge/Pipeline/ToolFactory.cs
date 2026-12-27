@@ -3,6 +3,7 @@
 
 using Microsoft.Extensions.AI;
 using Microsoft.Extensions.DependencyInjection;
+using ModelContextProtocol;
 using ModelContextProtocol.Protocol;
 using ModelContextProtocol.Server;
 
@@ -14,6 +15,8 @@ internal static class ToolFactory
     {
         TransformSchemaNode = static (_, node) => DropNullType(node),
     };
+
+    internal static JsonSerializerOptions SerializerOptions { get; } = CreateSerializerOptions();
 
     public static McpServerTool Create<TTool>()
         where TTool : class, IRoslynTool =>
@@ -31,8 +34,22 @@ internal static class ToolFactory
                 Idempotent = TTool.ReadOnly,
                 OpenWorld = false,
                 SchemaCreateOptions = _schemaOptions,
+                SerializerOptions = SerializerOptions,
             }
         );
+
+    // The SDK registers an enum converter that accepts integers.
+    // The first converter wins, even over an attribute
+    private static JsonSerializerOptions CreateSerializerOptions()
+    {
+        var options = new JsonSerializerOptions(McpJsonUtilities.DefaultOptions);
+        options.Converters.Insert(
+            0,
+            new JsonStringEnumConverter(namingPolicy: null, allowIntegerValues: false)
+        );
+        options.MakeReadOnly();
+        return options;
+    }
 
     // Some clients, such as Gemini function declarations, reject a type array
     private static JsonNode DropNullType(JsonNode node)

@@ -6,14 +6,8 @@ namespace RoslynBridge.Lsp.Protocol;
 /// <summary>
 /// The answer of a Roslyn extension handler that has an LSP fallback.
 /// </summary>
-internal interface IExtensionAnswer<TSelf>
-    where TSelf : IExtensionAnswer<TSelf>
+internal interface IExtensionAnswer
 {
-    /// <summary>
-    /// The answer that sends the caller to the LSP request.
-    /// </summary>
-    static abstract TSelf NotFound { get; }
-
     /// <summary>
     /// False when the caller must ask the LSP request instead.
     /// </summary>
@@ -69,10 +63,7 @@ internal sealed record ExtensionReferences(
     [property: JsonRequired] LspLocation[] Written,
     [property: JsonRequired] int Generated,
     [property: JsonRequired] LspLocation[] Unbound
-) : IExtensionAnswer<ExtensionReferences>
-{
-    public static ExtensionReferences NotFound { get; } = new(Found: false, [], [], 0, []);
-}
+) : IExtensionAnswer;
 
 /// <param name="Found">False when Roslyn finds no symbol to rename at the position.</param>
 /// <param name="Files">The edits of the C# files, or null when those of the LSP request are complete.</param>
@@ -142,9 +133,7 @@ internal sealed record ExtensionCalls(
     [property: JsonRequired] LspCall[] Calls,
     int External = 0,
     int Generated = 0
-) : IExtensionAnswer<ExtensionCalls>
+) : IExtensionAnswer
 {
     public LspLocation[] Unbound { get; init; } = [];
-
-    public static ExtensionCalls NotFound { get; } = new(Found: false, []);
 }

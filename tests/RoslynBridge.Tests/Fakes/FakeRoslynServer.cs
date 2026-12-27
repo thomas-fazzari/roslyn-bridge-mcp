@@ -36,7 +36,7 @@ internal sealed class FakeRoslynServer : IRoslynServer
     }
 
     /// <summary>
-    /// A references or project contexts request that the bridge cancels ends without waiting for its answer.
+    /// On cancellation, references, extension dispatch and project contexts stop waiting for a reply.
     /// The default handler returns null.
     /// </summary>
     public Func<string, JsonNode?, Task<JsonNode?>> Handle { get; set; } =
@@ -219,8 +219,13 @@ internal sealed class FakeRoslynServer : IRoslynServer
             LspMethods.TEXT_DOCUMENT_DISPATCH_EXTENSION_MESSAGE,
             UseSingleObjectParameterDeserialization = true
         )]
-        public Task<JsonNode?> DispatchExtensionMessageAsync(JsonNode? parameters) =>
-            server.Handle(LspMethods.TEXT_DOCUMENT_DISPATCH_EXTENSION_MESSAGE, parameters);
+        public Task<JsonNode?> DispatchExtensionMessageAsync(
+            JsonNode? parameters,
+            CancellationToken cancellationToken
+        ) =>
+            server
+                .Handle(LspMethods.TEXT_DOCUMENT_DISPATCH_EXTENSION_MESSAGE, parameters)
+                .WaitAsync(cancellationToken);
 
         [JsonRpcMethod(
             LspMethods.TEXT_DOCUMENT_RENAME,

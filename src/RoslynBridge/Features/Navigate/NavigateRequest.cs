@@ -7,7 +7,7 @@ using RoslynBridge.Symbols;
 namespace RoslynBridge.Features.Navigate;
 
 internal sealed record NavigateRequest(
-    LspAction Action,
+    NavigationAction Action,
     SymbolTarget Target,
     bool Inherited,
     bool Context,
@@ -16,41 +16,44 @@ internal sealed record NavigateRequest(
 {
     public override Paging Page { get; } = Page;
 
-    public override CallPolicy Policy => new(Action);
+    public override CallPolicy Policy => new(Action.ToLspAction());
 
     // source and members read the declaration that contains a line, so they need no character
     public static Result<NavigateRequest> From(
-        LspAction action,
+        NavigationAction action,
         (string? Symbol, string? File, int? Line, int? Character) target,
         bool inherited,
         bool context,
         Paging page
     )
     {
-        if (inherited && action is not LspAction.Members)
+        if (inherited && action is not NavigationAction.Members)
             return ToolError.InvalidRequest("inherited only applies to members.");
 
         var (symbol, file, line, character) = target;
-        var found = action is LspAction.Source or LspAction.Members
+        var found = action is NavigationAction.Source or NavigationAction.Members
             ? SymbolTarget.Declaration(symbol, file, line, character)
             : SymbolTarget.From(symbol, file, line, character);
         return found.Map(valid => new NavigateRequest(action, valid, inherited, context, page));
     }
 
-    public bool IsAccess => Action is LspAction.Reads or LspAction.Writes;
+    public bool IsAccess => Action is NavigationAction.Reads or NavigationAction.Writes;
 
-    public bool IsHierarchy =>
+    private bool IsHierarchy =>
         Action
-            is LspAction.Callers
-                or LspAction.Callees
-                or LspAction.Supertypes
-                or LspAction.Subtypes;
+            is NavigationAction.Callers
+                or NavigationAction.Callees
+                or NavigationAction.Supertypes
+                or NavigationAction.Subtypes;
 
     // Hierarchy and impact start from the declaration, and members and type hierarchies take a type
     public SymbolLookup Lookup =>
         new(
-            PrefersTypes: Action is LspAction.Members or LspAction.Subtypes or LspAction.Supertypes,
-            ToDeclaration: IsHierarchy || Action is LspAction.Impact
+            PrefersTypes: Action
+                is NavigationAction.Members
+                    or NavigationAction.Subtypes
+                    or NavigationAction.Supertypes,
+            ToDeclaration: IsHierarchy || Action is NavigationAction.Impact
         );
 
     public override NavigateRequest WithFiles(FileResolver resolve) =>

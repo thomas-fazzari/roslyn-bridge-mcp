@@ -28,12 +28,17 @@ internal sealed partial class NavigateHandler
             return typeError;
 
         // A type has no callers, and its implementations are its subtypes
-        LspAction[] actions = targetsType
-            ? [LspAction.References, LspAction.Subtypes]
-            : [LspAction.References, LspAction.Callers, LspAction.Implementation];
+        NavigationAction[] actions = targetsType
+            ? [NavigationAction.References, NavigationAction.Subtypes]
+            :
+            [
+                NavigationAction.References,
+                NavigationAction.Callers,
+                NavigationAction.Implementation,
+            ];
 
         return await Concurrently.SectionsAsync(
-            [.. actions.Select(action => (action.Name, action))],
+            [.. actions.Select(action => (action.ToLspAction().Name, action))],
             (action, token) => ImpactSectionAsync(request, action, location, token),
             cancellationToken
         );
@@ -41,7 +46,7 @@ internal sealed partial class NavigateHandler
 
     private async Task<Result<ToolResult>> ImpactSectionAsync(
         NavigateRequest request,
-        LspAction action,
+        NavigationAction action,
         SourceLocation location,
         CancellationToken cancellationToken
     )
@@ -56,7 +61,9 @@ internal sealed partial class NavigateHandler
         );
 
         // Roslyn lists a member that nothing overrides as its own implementation
-        return action is not LspAction.Implementation || section is not Locations implementations
+        return
+            action is not NavigationAction.Implementation
+            || section is not Locations implementations
             ? section
             : Without(implementations, location);
     }

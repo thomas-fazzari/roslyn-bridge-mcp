@@ -102,7 +102,6 @@ internal sealed class EditTool(
                 ),
                 cancellationToken
             ),
-            _ => throw new ArgumentOutOfRangeException(nameof(action)),
         };
     }
 }
@@ -130,7 +129,6 @@ internal static class EditActions
                 EditAction.Rename => LspAction.Rename,
                 EditAction.RenameFile => LspAction.RenameFile,
                 EditAction.CodeActions => LspAction.CodeActions,
-                _ => throw new ArgumentOutOfRangeException(nameof(action)),
             };
     }
 }

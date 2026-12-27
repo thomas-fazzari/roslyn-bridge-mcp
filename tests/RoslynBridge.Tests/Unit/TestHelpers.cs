@@ -19,13 +19,14 @@ internal static class TestHelpers
     public static RoslynSession CreateSession(
         string root,
         RoslynLauncher launcher,
-        BridgeOptions? options = null
+        BridgeOptions? options = null,
+        TimeProvider? time = null
     ) =>
         new(
             Monitor(options ?? new BridgeOptions { WorkspaceRoot = root }),
             new WorkspacePaths(root),
             launcher,
-            TimeProvider.System,
+            time ?? TimeProvider.System,
             NullLogger<RoslynSession>.Instance
         );
 

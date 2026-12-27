@@ -29,16 +29,35 @@ internal sealed class CommandEdits(
     private bool _accepting = true;
     private bool _applied = true;
 
-    public ToolError? Failure { get; private set; }
+    // The first error stops the callbacks, so at most one of these is set
+    private EditFailure? _failure;
+    private ToolError? _rejection;
 
-    public EditReceipt Result
+    /// <summary>
+    /// Combines the answer of the command with the edits it made. Call it after <see cref="StopAsync"/>.
+    /// </summary>
+    public EditOutcome Complete(Result<JsonElement?> executed)
     {
-        get
+        var executeFailed = executed.IsError(out var executeError, out var commandResult);
+        lock (_admission)
         {
-            lock (_admission)
+            var receipt = new EditReceipt(
+                _applied,
+                [.. _receipts.SelectMany(receipt => receipt.Operations)]
+            )
             {
-                return BuildResult();
-            }
+                Command = new CommandRun(!executeFailed),
+            };
+            if (_failure is not null)
+                return _failure with { Receipt = receipt };
+
+            if ((_rejection ?? executeError) is { } error)
+                return EditOutcome.Failed(receipt, EditApplicationPhase.Command, error);
+
+            return receipt with
+            {
+                Command = new CommandRun(Executed: true, commandResult),
+            };
         }
     }
 
@@ -63,11 +82,7 @@ internal sealed class CommandEdits(
             catch (OperationCanceledException exception)
             {
                 return IsAcceptingEdits()
-                    ? FailCallback(
-                        ToolError.Cancelled(exception),
-                        EditApplicationPhase.Write,
-                        applied: false
-                    )
+                    ? Reject(ToolError.Cancelled(exception))
                     : RejectedResponse();
             }
 
@@ -77,7 +92,7 @@ internal sealed class CommandEdits(
                     return RejectedResponse();
 
                 return edit.IsError(out var parseError, out var parsed)
-                    ? FailCallback(parseError, EditApplicationPhase.Write, applied: false)
+                    ? Reject(parseError)
                     : await ApplyAndCaptureAsync(parsed, linked.Token);
             }
             finally
@@ -116,20 +131,35 @@ internal sealed class CommandEdits(
         CancellationToken token
     )
     {
-        var result = await edits
-            .ApplyAsync(edit, _snapshot, token, parent: _call)
-            .OrCancelledAsync();
-        if (result.IsError(out var error, out var written))
+        EditOutcome outcome;
+        try
         {
-            if (error is EditFailure failure)
-            {
-                RecordReceipt(failure.Receipt);
-                return FailCallback(failure, failure.Phase, failure.Receipt.Applied);
-            }
-
-            return FailCallback(error, EditApplicationPhase.Write, applied: false);
+            outcome = await edits.ApplyAsync(edit, _snapshot, token, parent: _call);
+        }
+        catch (OperationCanceledException exception)
+        {
+            return Reject(ToolError.Cancelled(exception));
         }
 
+        return outcome switch
+        {
+            EditRejected rejected => Reject(rejected.Error),
+            EditFailure failure => RecordFailure(failure),
+            EditReceipt written => await CaptureAsync(written, token),
+        };
+    }
+
+    private ApplyWorkspaceEditResult RecordFailure(EditFailure failure)
+    {
+        RecordReceipt(failure.Receipt);
+        return Fail(failure);
+    }
+
+    private async Task<ApplyWorkspaceEditResult> CaptureAsync(
+        EditReceipt written,
+        CancellationToken token
+    )
+    {
         RecordReceipt(written);
         if (
             (await capture(token).OrCancelledAsync()).IsError(
@@ -138,7 +168,7 @@ internal sealed class CommandEdits(
             )
         )
         {
-            return FailCallback(captureError, EditApplicationPhase.Synchronize, applied: true);
+            return Fail(new EditFailure(captureError, written, EditApplicationPhase.Synchronize));
         }
 
         _snapshot = snapshot;
@@ -188,27 +218,35 @@ internal sealed class CommandEdits(
         }
     }
 
-    private ApplyWorkspaceEditResult FailCallback(
-        ToolError error,
-        EditApplicationPhase phase,
-        bool applied
-    )
+    private ApplyWorkspaceEditResult Reject(ToolError error)
     {
         lock (_admission)
         {
-            _applied &= applied;
-            Failure ??=
-                applied && error is not EditFailure
-                    ? new EditFailure(error, BuildResult(), phase)
-                    : error;
+            if (_failure is null)
+                _rejection ??= error;
 
-            _accepting = false;
-            return new ApplyWorkspaceEditResult(applied, Failure.Message);
+            return Stopped(applied: false);
         }
     }
 
-    private EditReceipt BuildResult() =>
-        new(_applied, [.. _receipts.SelectMany(receipt => receipt.Operations)]);
+    private ApplyWorkspaceEditResult Fail(EditFailure failure)
+    {
+        lock (_admission)
+        {
+            if (_rejection is null)
+                _failure ??= failure;
+
+            return Stopped(failure.Receipt.Applied);
+        }
+    }
+
+    // Callers hold the lock
+    private ApplyWorkspaceEditResult Stopped(bool applied)
+    {
+        _applied &= applied;
+        _accepting = false;
+        return new ApplyWorkspaceEditResult(applied, (_failure ?? _rejection)?.Message);
+    }
 
     private static ApplyWorkspaceEditResult RejectedResponse() =>
         new(Applied: false, "The workspace edit callback is no longer accepting edits.");

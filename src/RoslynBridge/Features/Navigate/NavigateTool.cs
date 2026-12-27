@@ -45,7 +45,7 @@ internal sealed class NavigateTool(
         pipeline.RunAsync(
             handler,
             NavigateRequest.From(
-                action.ToLspAction(),
+                action,
                 (symbol, file, line, character),
                 inherited,
                 context,

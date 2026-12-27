@@ -32,12 +32,8 @@ internal sealed partial class ChangeExecutor(
     )
     {
         var generation = session.Generation;
-        var result = await RunCommandAsync(command, cancellationToken) switch
-        {
-            ToolError error => error,
-            EditReceipt receipt => await SynchronizedAsync(receipt, cancellationToken),
-        };
-        return RecoveredOnFailure(result, generation);
+        var outcome = await RunCommandAsync(command, cancellationToken);
+        return await FinishAsync(outcome, generation, cancellationToken);
     }
 
     /// <summary>
@@ -58,7 +54,8 @@ internal sealed partial class ChangeExecutor(
             return await PreviewAsync(change, warnings, cancellationToken);
 
         var generation = session.Generation;
-        return RecoveredOnFailure(await ApplyAsync(change, cancellationToken), generation) switch
+        var outcome = await ApplyAsync(change, cancellationToken);
+        return await FinishAsync(outcome, generation, cancellationToken) switch
         {
             ToolError error => error,
             EditReceipt receipt => await WithDiagnosticsAsync(
@@ -188,40 +185,36 @@ internal sealed partial class ChangeExecutor(
             },
         };
 
-    private async Task<Result<EditReceipt>> ApplyAsync(
+    private async Task<EditOutcome> ApplyAsync(
         ProposedEdit change,
         CancellationToken cancellationToken
     )
     {
-        var applying = await edits.ApplyAsync(change.Edit, change.Snapshot, cancellationToken);
-        if (applying.IsError(out var applyError, out var applied))
-            return applyError;
+        var outcome = await edits.ApplyAsync(change.Edit, change.Snapshot, cancellationToken);
+        if (change.Command is null || outcome is not EditReceipt applied)
+            return outcome;
 
-        var result = applied;
-        var phase = EditApplicationPhase.Command;
+        var receipt = applied with { Command = new CommandRun(Executed: false) };
         try
         {
-            if (change.Command is not null)
+            return await RunCommandAsync(change.Command, cancellationToken) switch
             {
-                result = result with { Command = new CommandRun(Executed: false) };
-                var executed = await RunCommandAsync(change.Command, cancellationToken);
-                if (executed.IsError(out var commandError, out var commandReceipt))
-                {
-                    return commandError is EditFailure failure
-                        ? Failed(result.Merge(failure.Receipt), phase, failure)
-                        : AfterWrites(result, phase, commandError);
-                }
-
-                result = result.Merge(commandReceipt);
-            }
-
-            // One synchronization covers the edit and the command callbacks
-            phase = EditApplicationPhase.Synchronize;
-            return await SynchronizedAsync(result, cancellationToken);
+                EditReceipt command => receipt.Merge(command),
+                EditRejected rejected => EditOutcome.Failed(
+                    receipt,
+                    EditApplicationPhase.Command,
+                    rejected.Error
+                ),
+                EditFailure failure => failure with { Receipt = receipt.Merge(failure.Receipt) },
+            };
         }
-        catch (OperationCanceledException exception) when (result.Operations.Count != 0)
+        catch (OperationCanceledException exception) when (receipt.Operations.Count != 0)
         {
-            return Failed(result, phase, ToolError.Cancelled(exception));
+            return new EditFailure(
+                ToolError.Cancelled(exception),
+                receipt,
+                EditApplicationPhase.Command
+            );
         }
     }
 
@@ -256,23 +249,55 @@ internal sealed partial class ChangeExecutor(
         };
     }
 
-    // Files changed outside the bridge's synchronization, so Roslyn starts again from disk
-    private Result<EditReceipt> RecoveredOnFailure(Result<EditReceipt> result, int generation)
-    {
-        if (result is EditFailure)
-            session.RequireReload(generation);
+    // One sync covers the edit and all command callbacks.
+    private async Task<Result<EditReceipt>> FinishAsync(
+        EditOutcome outcome,
+        int generation,
+        CancellationToken cancellationToken
+    ) =>
+        outcome switch
+        {
+            EditReceipt receipt => await SynchronizeReceiptAsync(
+                receipt,
+                generation,
+                cancellationToken
+            ),
+            EditRejected rejected => rejected.Error,
+            EditFailure failure => Recover(failure, generation),
+        };
 
-        return result;
+    private async Task<Result<EditReceipt>> SynchronizeReceiptAsync(
+        EditReceipt receipt,
+        int generation,
+        CancellationToken cancellationToken
+    )
+    {
+        var synchronized = await SynchronizeAsync(receipt, cancellationToken).OrCancelledAsync();
+        if (synchronized is not ToolError error)
+            return receipt with { Synchronized = true };
+
+        return receipt.Operations.Count == 0
+            ? error
+            : Recover(
+                new EditFailure(error, receipt, EditApplicationPhase.Synchronize),
+                generation
+            );
     }
 
-    private async Task<Result<EditReceipt>> RunCommandAsync(
+    private EditFailure Recover(EditFailure failure, int generation)
+    {
+        session.RequireReload(generation);
+        return failure;
+    }
+
+    private async Task<EditOutcome> RunCommandAsync(
         LspCommand command,
         CancellationToken cancellationToken
     )
     {
         var capture = await CaptureAsync(cancellationToken);
         if (capture.IsError(out var captureError, out var captured))
-            return captureError;
+            return new EditRejected(captureError);
 
         await using var callbacks = new CommandEdits(
             edits,
@@ -287,49 +312,8 @@ internal sealed partial class ChangeExecutor(
         // Late callbacks must finish before the receipt is read
         await callbacks.StopAsync();
 
-        var executeFailed = executed.IsError(out var executeError, out var commandResult);
-        var result = callbacks.Result with { Command = new CommandRun(!executeFailed) };
-        if ((callbacks.Failure ?? executeError) is { } commandError)
-            return AfterWrites(result, EditApplicationPhase.Command, commandError);
-
-        return result with
-        {
-            Command = new CommandRun(Executed: true, commandResult),
-        };
+        return callbacks.Complete(executed);
     }
-
-    private async Task<Result<EditReceipt>> SynchronizedAsync(
-        EditReceipt receipt,
-        CancellationToken cancellationToken
-    ) =>
-        await SynchronizeAsync(receipt, cancellationToken).OrCancelledAsync() is ToolError error
-            ? AfterWrites(receipt, EditApplicationPhase.Synchronize, error)
-            : receipt with
-            {
-                Synchronized = true,
-            };
-
-    /// <summary>
-    /// Keeps the step, path and operation of an earlier failure.
-    /// </summary>
-    private static EditFailure Failed(
-        EditReceipt receipt,
-        EditApplicationPhase phase,
-        ToolError error
-    ) =>
-        error is EditFailure failure
-            ? failure with
-            {
-                Receipt = receipt,
-            }
-            : new EditFailure(error, receipt, phase);
-
-    // A failure before any write leaves the workspace unchanged, so it needs no reload
-    private static ToolError AfterWrites(
-        EditReceipt receipt,
-        EditApplicationPhase phase,
-        ToolError error
-    ) => receipt.Operations.Count == 0 ? error : Failed(receipt, phase, error);
 
     /// <summary>
     /// Reloads Roslyn when a created C# file stays outside every project.
