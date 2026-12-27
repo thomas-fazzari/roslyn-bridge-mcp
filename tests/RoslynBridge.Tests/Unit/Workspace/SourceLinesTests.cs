@@ -58,7 +58,7 @@ public sealed class SourceLinesTests : TempWorkspaceTests
             NextOffset: null
         );
 
-        var result = symbols.WithSourceLines(Resolved(Root, "Caller.cs"));
+        var result = symbols.WithSourceLines(isCallees: true, Resolved(Root, "Caller.cs"));
 
         result
             .Items[0]

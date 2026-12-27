@@ -229,6 +229,7 @@ internal static class ImplicitScans
                 ),
                 ElementAccessExpressionSyntax { ArgumentList.Arguments.Count: 1 }
                 or ElementBindingExpressionSyntax { ArgumentList.Arguments.Count: 1 }
+                or ImplicitElementAccessSyntax { ArgumentList.Arguments.Count: 1 }
                 or ListPatternSyntax => scans.HasFlag(ImplicitScan.ImplicitIndex),
                 _ => false,
             };
@@ -248,7 +249,7 @@ internal static class ImplicitScans
         private bool CanBeEnumerator => type is not null && (!type.IsSealed || type.IsEnumerator);
 
         // A Current property with MoveNext, or an IEnumerator, on the type or its bases
-        private bool IsEnumerator =>
+        public bool IsEnumerator =>
             type is not null
             && (
                 (

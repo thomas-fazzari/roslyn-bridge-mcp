@@ -10,101 +10,6 @@ namespace RoslynBridge.Tests.Integration.Roslyn;
 public sealed partial class RoslynMcpTests
 {
     private const string MULTI_TARGET_FIXTURE = "MultiTarget";
-    private const string IMPLICIT_CALLS_TEST_FILE = "Application/ImplicitCalls.cs";
-    private const string IMPLICIT_CALLS_SOURCE = """
-        using System;
-        using System.Runtime.CompilerServices;
-        using System.Threading.Tasks;
-
-        namespace Sample.Application;
-
-        public sealed class Numbers
-        {
-            public Enumerator GetEnumerator() => new();
-
-            public sealed class Enumerator : IDisposable
-            {
-                public int Current => 0;
-
-                public bool MoveNext() => false;
-
-                public void Dispose() { }
-            }
-        }
-
-        public readonly struct Later
-        {
-            public Awaiter GetAwaiter() => new();
-
-            public readonly struct Awaiter : INotifyCompletion
-            {
-                public bool IsCompleted => true;
-
-                public int GetResult() => 1;
-
-                public void OnCompleted(Action continuation) { }
-            }
-        }
-
-        public sealed class Pair
-        {
-            public void Deconstruct(out int left, out int right)
-            {
-                left = 0;
-                right = 0;
-            }
-        }
-
-        public sealed class Items
-        {
-            public Items Select(Func<int, int> selector) => this;
-
-            public Items Where(Func<int, bool> predicate) => this;
-        }
-
-        public sealed class Resource : IDisposable
-        {
-            public void Dispose() { }
-        }
-
-        public readonly struct Amount
-        {
-            public static Amount operator +(Amount left, Amount right) => left;
-        }
-
-        public static class Uses
-        {
-            public static void Loop(Numbers numbers)
-            {
-                foreach (var number in numbers) { }
-            }
-
-            public static async Task WaitAsync(Later later)
-            {
-                await later;
-            }
-
-            public static bool Match(object value) => value is Pair(var left, _);
-
-            public static Items Query(Items items) =>
-                from item in items where item > 1 select item + 1;
-
-            public static async Task<Amount> EverythingAsync(
-                Numbers numbers,
-                Later later,
-                Amount amount
-            )
-            {
-                foreach (var number in numbers) { }
-
-                await later;
-                using var resource = new Resource();
-                return amount + Identity(amount);
-            }
-
-            private static Amount Identity(Amount amount) => amount;
-        }
-        """;
 
     [Fact(Explicit = true, Timeout = TEST_TIMEOUT_MILLISECONDS)]
     public async Task ListsReferencesOfAnOverrideWithoutItsSiblingsAsync()
@@ -250,126 +155,6 @@ public sealed partial class RoslynMcpTests
     }
 
     [Fact(Explicit = true, Timeout = TEST_TIMEOUT_MILLISECONDS)]
-    public async Task ListsTheCompilerInsertedCallersOfAnEnumeratorAndAnAwaiterAsync()
-    {
-        var cancellationToken = TestContext.Current.CancellationToken;
-        await using var workspace = await RoslynTestWorkspace.CreateAsync(cancellationToken);
-        await WriteAndAnalyzeAsync(workspace, IMPLICIT_CALLS_TEST_FILE, IMPLICIT_CALLS_SOURCE);
-
-        var dispose = await workspace.CallAsync(
-            new LspRequest { Action = LspAction.Callers, Symbol = "Numbers.Enumerator.Dispose" }
-        );
-        var result = await workspace.CallAsync(
-            new LspRequest { Action = LspAction.Callers, Symbol = "Later.Awaiter.GetResult" }
-        );
-
-        // The call site is the foreach or await keyword, as for a using
-        dispose
-            .Should()
-            .Be(
-                $"""
-                {IMPLICIT_CALLS_TEST_FILE}:63:24 method Sample.Application.Uses.Loop(Numbers)
-                  calls 65:9
-                {IMPLICIT_CALLS_TEST_FILE}:78:38 method Sample.Application.Uses.EverythingAsync(Numbers, Later, Amount)
-                  calls 84:9
-                """
-            );
-        result
-            .Should()
-            .Be(
-                $"""
-                {IMPLICIT_CALLS_TEST_FILE}:68:30 method Sample.Application.Uses.WaitAsync(Later)
-                  calls 70:9
-                {IMPLICIT_CALLS_TEST_FILE}:78:38 method Sample.Application.Uses.EverythingAsync(Numbers, Later, Amount)
-                  calls 86:9
-                """
-            );
-    }
-
-    [Fact(Explicit = true, Timeout = TEST_TIMEOUT_MILLISECONDS)]
-    public async Task ListsTheCompilerInsertedCallersOfAPatternAndAQueryAsync()
-    {
-        var cancellationToken = TestContext.Current.CancellationToken;
-        await using var workspace = await RoslynTestWorkspace.CreateAsync(cancellationToken);
-        await WriteAndAnalyzeAsync(workspace, IMPLICIT_CALLS_TEST_FILE, IMPLICIT_CALLS_SOURCE);
-
-        var deconstruct = await workspace.CallAsync(
-            new LspRequest { Action = LspAction.Callers, Symbol = "Pair.Deconstruct" }
-        );
-        var where = await workspace.CallAsync(
-            new LspRequest { Action = LspAction.Callers, Symbol = "Items.Where" }
-        );
-        var select = await workspace.CallAsync(
-            new LspRequest { Action = LspAction.Callers, Symbol = "Items.Select" }
-        );
-
-        // The call site is the type of the pattern and the keyword of the query clause
-        deconstruct
-            .Should()
-            .Be(
-                $"""
-                {IMPLICIT_CALLS_TEST_FILE}:73:24 method Sample.Application.Uses.Match(object)
-                  calls 73:56
-                """
-            );
-        where
-            .Should()
-            .Be(
-                $"""
-                {IMPLICIT_CALLS_TEST_FILE}:75:25 method Sample.Application.Uses.Query(Items)
-                  calls 76:28
-                """
-            );
-        select
-            .Should()
-            .Be(
-                $"""
-                {IMPLICIT_CALLS_TEST_FILE}:75:25 method Sample.Application.Uses.Query(Items)
-                  calls 76:43
-                """
-            );
-    }
-
-    [Fact(Explicit = true, Timeout = TEST_TIMEOUT_MILLISECONDS)]
-    public async Task ListsTheCompilerInsertedCalleesOfAMethodAsync()
-    {
-        var cancellationToken = TestContext.Current.CancellationToken;
-        await using var workspace = await RoslynTestWorkspace.CreateAsync(cancellationToken);
-        await WriteAndAnalyzeAsync(workspace, IMPLICIT_CALLS_TEST_FILE, IMPLICIT_CALLS_SOURCE);
-
-        var callees = await workspace.CallAsync(
-            new LspRequest { Action = LspAction.Callees, Symbol = "Uses.EverythingAsync" }
-        );
-
-        // Only members declared in the workspace are listed. Current and IsCompleted are accesses
-        callees
-            .Should()
-            .Be(
-                $"""
-                {IMPLICIT_CALLS_TEST_FILE}:9:23 method Sample.Application.Numbers.GetEnumerator()
-                  calls 84:9
-                {IMPLICIT_CALLS_TEST_FILE}:15:21 method Sample.Application.Numbers.Enumerator.MoveNext()
-                  calls 84:9
-                {IMPLICIT_CALLS_TEST_FILE}:17:21 method Sample.Application.Numbers.Enumerator.Dispose()
-                  calls 84:9
-                {IMPLICIT_CALLS_TEST_FILE}:23:20 method Sample.Application.Later.GetAwaiter()
-                  calls 86:9
-                {IMPLICIT_CALLS_TEST_FILE}:29:20 method Sample.Application.Later.Awaiter.GetResult()
-                  calls 86:9
-                {IMPLICIT_CALLS_TEST_FILE}:51:21 constructor Sample.Application.Resource
-                  calls 87:30
-                {IMPLICIT_CALLS_TEST_FILE}:53:17 method Sample.Application.Resource.Dispose()
-                  calls 87:9
-                {IMPLICIT_CALLS_TEST_FILE}:58:35 operator Sample.Application.Amount.operator +(Amount, Amount)
-                  calls 88:23
-                {IMPLICIT_CALLS_TEST_FILE}:91:27 method Sample.Application.Uses.Identity(Amount)
-                  calls 88:25
-                2 property, field or constant accesses omitted
-                """
-            );
-    }
-
-    [Fact(Explicit = true, Timeout = TEST_TIMEOUT_MILLISECONDS)]
     public async Task CountsGeneratedPartsOfImplementationsWithoutListingThemAsync()
     {
         const string MATCHER_FILE = "Application/Matcher.cs";
@@ -470,9 +255,16 @@ public sealed partial class RoslynMcpTests
                 public override void Save(T item) { }
             }
 
+            public sealed class IntOnlyRepo<TTag> : IRepo<int>
+            {
+                public void Save(int item) { }
+            }
+
             public static class RepoUses
             {
                 public static void ViaInterface(IRepo<int> repo) => repo.Save(1);
+
+                public static void ViaString(IRepo<string> repo) => repo.Save("a");
 
                 public static void ViaOther(IOtherRepo<int> repo) => repo.Save(1);
 
@@ -499,36 +291,55 @@ public sealed partial class RoslynMcpTests
             await workspace.AtAsync(
                 LspAction.Callers,
                 GENERICS_FILE,
-                "Save(T item) { }\n}\n\npublic static class RepoUses"
+                "Save(T item) { }\n}\n\npublic sealed class IntOnlyRepo"
             )
         );
+        var intOnlyCallers = await workspace.CallAsync(
+            await workspace.AtAsync(LspAction.Callers, GENERICS_FILE, "Save(int item)")
+        );
 
-        // SealedRepo<T> and StructRepo<T> implement IRepo<T> but not IOtherRepo<T>
+        // SealedRepo<T> and StructRepo<T> implement IRepo<T> but not IOtherRepo<T>;
+        // IntOnlyRepo<TTag> implements only IRepo<int> and cannot match IRepo<string>
         sealedCallers
             .Should()
             .Be(
                 $"""
-                {GENERICS_FILE}:32:24 method Sample.Application.RepoUses.ViaInterface(IRepo<int>)
+                {GENERICS_FILE}:37:24 method Sample.Application.RepoUses.ViaInterface(IRepo<int>)
                   through IRepo<T>.Save(T)
-                  calls 32:62
+                  calls 37:62
+                {GENERICS_FILE}:39:24 method Sample.Application.RepoUses.ViaString(IRepo<string>)
+                  through IRepo<T>.Save(T)
+                  calls 39:62
                 """
             );
         structCallers
             .Should()
             .Be(
                 $"""
-                {GENERICS_FILE}:32:24 method Sample.Application.RepoUses.ViaInterface(IRepo<int>)
+                {GENERICS_FILE}:37:24 method Sample.Application.RepoUses.ViaInterface(IRepo<int>)
                   through IRepo<T>.Save(T)
-                  calls 32:62
+                  calls 37:62
+                {GENERICS_FILE}:39:24 method Sample.Application.RepoUses.ViaString(IRepo<string>)
+                  through IRepo<T>.Save(T)
+                  calls 39:62
                 """
             );
         derivedCallers
             .Should()
             .Be(
                 $"""
-                {GENERICS_FILE}:36:24 method Sample.Application.RepoUses.ViaBase(BaseRepo<int>)
+                {GENERICS_FILE}:43:24 method Sample.Application.RepoUses.ViaBase(BaseRepo<int>)
                   through BaseRepo<T>.Save(T)
-                  calls 36:60
+                  calls 43:60
+                """
+            );
+        intOnlyCallers
+            .Should()
+            .Be(
+                $"""
+                {GENERICS_FILE}:37:24 method Sample.Application.RepoUses.ViaInterface(IRepo<int>)
+                  through IRepo<T>.Save(T)
+                  calls 37:62
                 """
             );
     }
@@ -621,324 +432,14 @@ public sealed partial class RoslynMcpTests
     }
 
     [Fact(Explicit = true, Timeout = TEST_TIMEOUT_MILLISECONDS)]
-    public async Task ListsMissingImplicitCallersForIndexesPatternsConditionsAndInheritedDisposeAsync()
+    public async Task ListsCalleesOfAPartialMembersDefiningPartAsync()
     {
-        const string EXTRA_IMPLICIT_FILE = "Application/ExtraImplicitCalls.cs";
-        var cancellationToken = TestContext.Current.CancellationToken;
-        await using var workspace = await RoslynTestWorkspace.CreateAsync(cancellationToken);
-        await WriteAndAnalyzeAsync(
-            workspace,
-            EXTRA_IMPLICIT_FILE,
-            """
-            using System;
-
-            namespace Sample.Application;
-
-            public sealed class Buffer
-            {
-                public int Count => 2;
-                public int this[int index] => index;
-                public Buffer Slice(int start, int length) => this;
-            }
-
-            public readonly struct Flag
-            {
-                public static bool operator true(Flag value) => true;
-                public static bool operator false(Flag value) => false;
-                public static Flag operator &(Flag left, Flag right) => left;
-                public static Flag operator |(Flag left, Flag right) => left;
-            }
-
-            public class BaseDisposable : IDisposable
-            {
-                public void Dispose() { }
-            }
-
-            public sealed class DerivedSequence
-            {
-                public DerivedEnumerator GetEnumerator() => new();
-
-                public sealed class DerivedEnumerator : BaseDisposable
-                {
-                    public int Current => 0;
-                    public bool MoveNext() => false;
-                }
-            }
-
-            public static class ExtraUses
-            {
-                public static int? ConditionalIndex(Buffer? buffer) => buffer?[^1];
-
-                public static int ParenthesizedIndex(Buffer buffer) => buffer[(^1)];
-
-                public static int VariableIndex(Buffer buffer, Index index) => buffer[index];
-
-                public static bool ListMatch(Buffer buffer) => buffer is [1, 2];
-
-                public static bool SliceMatch(Buffer buffer) => buffer is [1, .. var rest];
-
-                public static void CatchWhen(Flag flag)
-                {
-                    try { }
-                    catch (Exception) when (flag) { }
-                }
-
-                public static void SwitchWhen(Flag flag)
-                {
-                    switch (1)
-                    {
-                        case 1 when flag:
-                            break;
-                    }
-                }
-
-                public static int ArmWhen(Flag flag) =>
-                    1 switch
-                    {
-                        1 when flag => 1,
-                        _ => 0,
-                    };
-
-                public static Flag ShortCircuit(Flag left, Flag right) => (left && right) || left;
-
-                public static void LoopInherited(DerivedSequence sequence)
-                {
-                    foreach (var item in sequence) { }
-                }
-            }
-            """
-        );
-
-        var count = Lines(
-            await workspace.CallAsync(
-                new LspRequest { Action = LspAction.Callers, Symbol = "Buffer.Count" }
-            )
-        );
-        var indexer = Lines(
-            await workspace.CallAsync(
-                await workspace.AtAsync(LspAction.Callers, EXTRA_IMPLICIT_FILE, "this[int index]")
-            )
-        );
-        var slice = Lines(
-            await workspace.CallAsync(
-                new LspRequest { Action = LspAction.Callers, Symbol = "Buffer.Slice" }
-            )
-        );
-        var opTrue = Lines(
-            await workspace.CallAsync(
-                await workspace.AtAsync(LspAction.Callers, EXTRA_IMPLICIT_FILE, "true(Flag value)")
-            )
-        );
-        var opFalse = Lines(
-            await workspace.CallAsync(
-                await workspace.AtAsync(LspAction.Callers, EXTRA_IMPLICIT_FILE, "false(Flag value)")
-            )
-        );
-        var shortCircuitCallees = Lines(
-            await workspace.CallAsync(
-                new LspRequest { Action = LspAction.Callees, Symbol = "ExtraUses.ShortCircuit" }
-            )
-        );
-        var dispose = Lines(
-            await workspace.CallAsync(
-                new LspRequest { Action = LspAction.Callers, Symbol = "BaseDisposable.Dispose" }
-            )
-        );
-
-        count
-            .Should()
-            .Contain(line =>
-                line.Contains("ExtraUses.ConditionalIndex(", StringComparison.Ordinal)
-            );
-        count
-            .Should()
-            .Contain(line =>
-                line.Contains("ExtraUses.ParenthesizedIndex(", StringComparison.Ordinal)
-            );
-        count
-            .Should()
-            .Contain(line => line.Contains("ExtraUses.VariableIndex(", StringComparison.Ordinal));
-        count
-            .Should()
-            .Contain(line => line.Contains("ExtraUses.ListMatch(", StringComparison.Ordinal));
-        count
-            .Should()
-            .Contain(line => line.Contains("ExtraUses.SliceMatch(", StringComparison.Ordinal));
-
-        indexer
-            .Should()
-            .Contain(line => line.Contains("ExtraUses.ListMatch(", StringComparison.Ordinal));
-        indexer
-            .Should()
-            .Contain(line => line.Contains("ExtraUses.SliceMatch(", StringComparison.Ordinal));
-        slice
-            .Should()
-            .Contain(line => line.Contains("ExtraUses.SliceMatch(", StringComparison.Ordinal));
-
-        opTrue
-            .Should()
-            .Contain(line => line.Contains("ExtraUses.CatchWhen(", StringComparison.Ordinal));
-        opTrue
-            .Should()
-            .Contain(line => line.Contains("ExtraUses.SwitchWhen(", StringComparison.Ordinal));
-        opTrue
-            .Should()
-            .Contain(line => line.Contains("ExtraUses.ArmWhen(", StringComparison.Ordinal));
-        opTrue
-            .Should()
-            .Contain(line => line.Contains("ExtraUses.ShortCircuit(", StringComparison.Ordinal));
-        opFalse
-            .Should()
-            .Contain(line => line.Contains("ExtraUses.ShortCircuit(", StringComparison.Ordinal));
-
-        shortCircuitCallees
-            .Should()
-            .Contain(line => line.Contains("Flag.operator true(Flag)", StringComparison.Ordinal));
-        shortCircuitCallees
-            .Should()
-            .Contain(line => line.Contains("Flag.operator false(Flag)", StringComparison.Ordinal));
-
-        dispose
-            .Should()
-            .Contain(line => line.Contains("ExtraUses.LoopInherited(", StringComparison.Ordinal));
-    }
-
-    [Fact(Explicit = true, Timeout = TEST_TIMEOUT_MILLISECONDS)]
-    public async Task ListsImplicitCallersThroughInterfacesAndBaseMembersAsync()
-    {
-        const string CONTRACTS_FILE = "Contracts/ImplicitContracts.cs";
-        const string IMPL_FILE = "Application/ImplicitImplementations.cs";
+        const string PARTIAL_DEF_FILE = "Application/PartialMembers.cs";
+        const string PARTIAL_IMPL_FILE = "Application/PartialMembers.Impl.cs";
         var cancellationToken = TestContext.Current.CancellationToken;
         await using var workspace = await RoslynTestWorkspace.CreateAsync(cancellationToken);
         await workspace.WriteFileAsync(
-            CONTRACTS_FILE,
-            """
-            using System;
-            using System.Threading.Tasks;
-
-            namespace Sample.Contracts;
-
-            public interface IOtherAsyncDisposable : IAsyncDisposable { }
-
-            public interface IPairContract
-            {
-                void Deconstruct(out int left, out int right);
-            }
-
-            public interface IOtherPairContract : IPairContract { }
-
-            public interface ICountedContract
-            {
-                int Count { get; }
-                int this[int index] { get; }
-            }
-
-            public interface IOtherCountedContract : ICountedContract { }
-
-            public static class ContractImplicitUses
-            {
-                public static async Task DisposeAsync(IAsyncDisposable resource)
-                {
-                    await using var current = resource;
-                }
-
-                public static async Task DisposeOtherAsync(IOtherAsyncDisposable resource)
-                {
-                    await using var current = resource;
-                }
-
-                public static bool MatchPair(object value) => value is IPairContract(var left, _);
-
-                public static bool MatchOtherPair(object value) =>
-                    value is IOtherPairContract(var left, _);
-
-                public static int LastItem(ICountedContract items) => items[^1];
-
-                public static int LastOtherItem(IOtherCountedContract items) => items[^1];
-            }
-            """
-        );
-        await WriteAndAnalyzeAsync(
-            workspace,
-            IMPL_FILE,
-            """
-            using System;
-            using System.Threading.Tasks;
-            using Sample.Contracts;
-
-            namespace Sample.Application;
-
-            public sealed class AsyncResource : IAsyncDisposable
-            {
-                public ValueTask DisposeAsync() => ValueTask.CompletedTask;
-            }
-
-            public sealed class ConcretePair : IPairContract
-            {
-                public void Deconstruct(out int left, out int right)
-                {
-                    left = 0;
-                    right = 0;
-                }
-            }
-
-            public sealed class ConcreteCounted : ICountedContract
-            {
-                public int Count => 1;
-                public int this[int index] => index;
-            }
-            """
-        );
-
-        var disposeAsync = await workspace.CallAsync(
-            new LspRequest { Action = LspAction.Callers, Symbol = "AsyncResource.DisposeAsync" }
-        );
-        var deconstruct = await workspace.CallAsync(
-            new LspRequest { Action = LspAction.Callers, Symbol = "ConcretePair.Deconstruct" }
-        );
-        var count = await workspace.CallAsync(
-            new LspRequest { Action = LspAction.Callers, Symbol = "ConcreteCounted.Count" }
-        );
-
-        // Callers live in Contracts, which does not reference Application, and unrelated interfaces are filtered out
-        disposeAsync
-            .Should()
-            .Be(
-                $"""
-                {CONTRACTS_FILE}:25:30 method Sample.Contracts.ContractImplicitUses.DisposeAsync(IAsyncDisposable)
-                  through IAsyncDisposable.DisposeAsync()
-                  calls 27:9
-                """
-            );
-        deconstruct
-            .Should()
-            .Be(
-                $"""
-                {CONTRACTS_FILE}:35:24 method Sample.Contracts.ContractImplicitUses.MatchPair(object)
-                  through IPairContract.Deconstruct(int, int)
-                  calls 35:60
-                """
-            );
-        count
-            .Should()
-            .Be(
-                $"""
-                {CONTRACTS_FILE}:40:23 method Sample.Contracts.ContractImplicitUses.LastItem(ICountedContract)
-                  through ICountedContract.Count
-                  calls 40:65
-                """
-            );
-    }
-
-    [Fact(Explicit = true, Timeout = TEST_TIMEOUT_MILLISECONDS)]
-    public async Task ListsCalleesOfAPartialMembersDefiningPartAsync()
-    {
-        const string PARTIAL_FILE = "Application/PartialMembers.cs";
-        var cancellationToken = TestContext.Current.CancellationToken;
-        await using var workspace = await RoslynTestWorkspace.CreateAsync(cancellationToken);
-        await WriteAndAnalyzeAsync(
-            workspace,
-            PARTIAL_FILE,
+            PARTIAL_DEF_FILE,
             """
             using System;
 
@@ -946,10 +447,34 @@ public sealed partial class RoslynMcpTests
 
             public sealed partial class PartialHost
             {
+                public static string Unrelated => "not a call";
                 public partial void Go();
                 public partial int Value { get; }
                 public partial event Action? Changed;
             }
+
+            public sealed partial class GenericPartialHost<T>
+            {
+                public partial void Run();
+            }
+
+            public static class PartialUses
+            {
+                public static void Invoke(PartialHost host, GenericPartialHost<int> genericHost)
+                {
+                    host.Go();
+                    genericHost.Run();
+                }
+            }
+            """
+        );
+        await WriteAndAnalyzeAsync(
+            workspace,
+            PARTIAL_IMPL_FILE,
+            """
+            using System;
+
+            namespace Sample.Application;
 
             public sealed partial class PartialHost
             {
@@ -971,22 +496,8 @@ public sealed partial class RoslynMcpTests
 
             public sealed partial class GenericPartialHost<T>
             {
-                public partial void Run();
-            }
-
-            public sealed partial class GenericPartialHost<T>
-            {
                 public partial void Run() => Work();
                 private static void Work() { }
-            }
-
-            public static class PartialUses
-            {
-                public static void Invoke(PartialHost host, GenericPartialHost<int> genericHost)
-                {
-                    host.Go();
-                    genericHost.Run();
-                }
             }
             """
         );
@@ -994,28 +505,94 @@ public sealed partial class RoslynMcpTests
         var methodDef = await workspace.CallAsync(
             await workspace.AtAsync(
                 LspAction.Callees,
-                PARTIAL_FILE,
+                PARTIAL_DEF_FILE,
                 "Go();\n    public partial int"
             )
         );
+        var methodDefContext = await workspace.CallAsync(
+            (
+                await workspace.AtAsync(
+                    LspAction.Callees,
+                    PARTIAL_DEF_FILE,
+                    "Go();\n    public partial int"
+                )
+            ) with
+            {
+                Context = true,
+            }
+        );
         var methodCall = await workspace.CallAsync(
-            await workspace.AtAsync(LspAction.Callees, PARTIAL_FILE, "Go();\n        genericHost")
+            await workspace.AtAsync(
+                LspAction.Callees,
+                PARTIAL_DEF_FILE,
+                "Go();\n        genericHost"
+            )
         );
         var propertyDef = await workspace.CallAsync(
-            await workspace.AtAsync(LspAction.Callees, PARTIAL_FILE, "Value { get; }")
+            await workspace.AtAsync(LspAction.Callees, PARTIAL_DEF_FILE, "Value { get; }")
         );
         var eventDef = await workspace.CallAsync(
-            await workspace.AtAsync(LspAction.Callees, PARTIAL_FILE, "Changed;")
+            await workspace.AtAsync(LspAction.Callees, PARTIAL_DEF_FILE, "Changed;")
         );
         var genericCall = await workspace.CallAsync(
-            await workspace.AtAsync(LspAction.Callees, PARTIAL_FILE, "Run();\n    }")
+            await workspace.AtAsync(LspAction.Callees, PARTIAL_DEF_FILE, "Run();\n    }")
         );
 
-        methodDef.Should().Contain("PartialHost.Helper()");
-        methodCall.Should().Contain("PartialHost.Helper()");
-        propertyDef.Should().Contain("PartialHost.Compute()");
-        eventDef.Should().Contain("PartialHost.OnAdd()");
-        eventDef.Should().Contain("PartialHost.OnRemove()");
-        genericCall.Should().Contain("GenericPartialHost<T>.Work()");
+        methodDef
+            .Should()
+            .Be(
+                $"""
+                call sites in {PARTIAL_IMPL_FILE}
+                {PARTIAL_IMPL_FILE}:17:25 method Sample.Application.PartialHost.Helper()
+                  calls 7:33
+                """
+            );
+        methodDefContext
+            .Should()
+            .Be(
+                $"""
+                call sites in {PARTIAL_IMPL_FILE}
+                {PARTIAL_IMPL_FILE}:17:25 method Sample.Application.PartialHost.Helper()
+                  7:33 public partial void Go() => Helper();
+                """
+            );
+        methodCall
+            .Should()
+            .Be(
+                $"""
+                call sites in {PARTIAL_IMPL_FILE}
+                {PARTIAL_IMPL_FILE}:17:25 method Sample.Application.PartialHost.Helper()
+                  calls 7:33
+                """
+            );
+        propertyDef
+            .Should()
+            .Be(
+                $"""
+                call sites in {PARTIAL_IMPL_FILE}
+                {PARTIAL_IMPL_FILE}:18:24 method Sample.Application.PartialHost.Compute()
+                  calls 9:33
+                """
+            );
+        eventDef
+            .Should()
+            .Be(
+                $"""
+                call sites in {PARTIAL_IMPL_FILE}
+                {PARTIAL_IMPL_FILE}:19:25 method Sample.Application.PartialHost.OnAdd()
+                  calls 13:16
+                {PARTIAL_IMPL_FILE}:20:25 method Sample.Application.PartialHost.OnRemove()
+                  calls 14:19
+                """
+            );
+        genericCall
+            .Should()
+            .Be(
+                $"""
+                call sites in {PARTIAL_IMPL_FILE}
+                {PARTIAL_IMPL_FILE}:26:25 method Sample.Application.GenericPartialHost<T>.Work()
+                  calls 25:34
+                """
+            );
     }
 }

@@ -84,9 +84,9 @@ internal static class NavigationExtensions
     extension(RelatedSymbols symbols)
     {
         /// <summary>
-        /// Call sites are in <paramref name="callSiteFile"/> when it is set, otherwise in the item's own file.
+        /// Call sites are in <paramref name="callSiteFile"/> for callees, otherwise in each item's own file.
         /// </summary>
-        public RelatedSymbols WithSourceLines(WorkspaceFilePath? callSiteFile)
+        public RelatedSymbols WithSourceLines(bool isCallees, WorkspaceFilePath? callSiteFile)
         {
             var lines = new SourceLines();
             return symbols with
@@ -98,7 +98,7 @@ internal static class NavigationExtensions
                         var ownFile = item.File?.WorkspaceFile;
                         var (file, positions) =
                             item.Calls.Count > 0
-                                ? (callSiteFile ?? ownFile, item.Calls)
+                                ? (isCallees ? callSiteFile : ownFile, item.Calls)
                                 : (ownFile, item.Position is { } position ? [position] : []);
                         return item with { Lines = lines.At(file, positions) };
                     }),

@@ -2,10 +2,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 using Microsoft.CodeAnalysis;
-using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Microsoft.CodeAnalysis.Extensions;
 using Microsoft.CodeAnalysis.FindSymbols;
-using Microsoft.CodeAnalysis.Operations;
 
 namespace RoslynBridge.Extension;
 
@@ -20,6 +18,8 @@ internal sealed class CallersHandler
     : IExtensionDocumentMessageHandler<PositionRequest, CallersResponse>
 {
     private static readonly CallersResponse _notFound = new(Found: false, [], Generated: 0, []);
+
+    public CallersHandler() => CallWalker.EnsureSupported();
 
     public async Task<CallersResponse> ExecuteAsync(
         PositionRequest message,
@@ -145,160 +145,11 @@ internal sealed class CallersHandler
         var reaching = new List<Location>();
         foreach (var location in locations)
         {
-            if (await MayHoldAsync(location, target, solution, cancellationToken))
+            if (await ReceiverFilter.MayHoldAsync(location, target, solution, cancellationToken))
                 reaching.Add(location);
         }
 
         return reaching;
-    }
-
-    /// <returns>True unless the static type of the receiver at <paramref name="location"/> cannot hold a <paramref name="target"/>.</returns>
-    private static async Task<bool> MayHoldAsync(
-        Location location,
-        INamedTypeSymbol target,
-        Solution solution,
-        CancellationToken cancellationToken
-    )
-    {
-        if (
-            location.SourceTree is not { } tree
-            || solution.GetDocument(tree) is not { } document
-            || await document.GetSemanticModelAsync(cancellationToken) is not { } model
-        )
-        {
-            return true;
-        }
-
-        var root = await tree.GetRootAsync(cancellationToken);
-        var node = root.FindNode(location.SourceSpan, getInnermostNodeForTie: true);
-        return await MayHoldAsync(
-            ReceiverType(model, node, cancellationToken),
-            target,
-            model.Compilation,
-            solution,
-            cancellationToken
-        );
-    }
-
-    /// <returns>True unless <paramref name="receiver"/> cannot hold a <paramref name="target"/>.</returns>
-    internal static async Task<bool> MayHoldAsync(
-        ITypeSymbol? receiver,
-        INamedTypeSymbol target,
-        Compilation compilation,
-        Solution solution,
-        CancellationToken cancellationToken
-    )
-    {
-        if (
-            receiver is INamedTypeSymbol
-            {
-                OriginalDefinition.SpecialType: SpecialType.System_Nullable_T,
-                TypeArguments: [var underlying],
-            }
-        )
-        {
-            receiver = underlying;
-        }
-
-        if (
-            receiver
-            is not { TypeKind: not (TypeKind.TypeParameter or TypeKind.Dynamic or TypeKind.Error) }
-        )
-        {
-            return true;
-        }
-
-        // A project sees the target type through its own compilation
-        if (
-            SymbolFinder
-                .FindSimilarSymbols(target, compilation, cancellationToken)
-                .FirstOrDefault() is
-            { } held
-        )
-        {
-            return CanHold(held, receiver, compilation);
-        }
-
-        // A call through a base member can live in a project that does not reference target's project
-        if (
-            solution.GetProject(target.ContainingAssembly, cancellationToken)
-                is not { } targetProject
-            || await targetProject.GetCompilationAsync(cancellationToken)
-                is not { } targetCompilation
-        )
-        {
-            return true;
-        }
-
-        return SymbolFinder
-                .FindSimilarSymbols(target, targetCompilation, cancellationToken)
-                .FirstOrDefault()
-                is not { } targetHeld
-            || SymbolFinder
-                .FindSimilarSymbols(receiver, targetCompilation, cancellationToken)
-                .FirstOrDefault()
-                is not { } targetReceiver
-            || CanHold(targetHeld, targetReceiver, targetCompilation);
-    }
-
-    private static bool CanHold(
-        INamedTypeSymbol held,
-        ITypeSymbol receiver,
-        Compilation compilation
-    )
-    {
-        if (
-            held.IsGenericType
-            && held.Supertypes.Prepend(held)
-                .Any(type =>
-                    SymbolEqualityComparer.Default.Equals(
-                        type.OriginalDefinition,
-                        receiver.OriginalDefinition
-                    )
-                )
-        )
-        {
-            return true;
-        }
-
-        return compilation.ClassifyCommonConversion(held, receiver).Exists;
-    }
-
-    // Roslyn also reports a local declaration of a disposable type as a call of Dispose
-    private static ITypeSymbol? ReceiverType(
-        SemanticModel model,
-        SyntaxNode node,
-        CancellationToken cancellationToken
-    )
-    {
-        for (var current = node; current is not null; current = current.Parent)
-        {
-            if (model.GetOperation(current, cancellationToken) is { } operation)
-            {
-                return operation switch
-                {
-                    IInvocationOperation invocation => invocation.Instance?.Type,
-                    IMemberReferenceOperation reference => reference.Instance?.Type,
-                    IAwaitOperation awaited => awaited.Operation.Type,
-                    IImplicitIndexerReferenceOperation indexer => indexer.Instance.Type,
-                    IVariableDeclaratorOperation declarator => declarator.Symbol.Type,
-                    IVariableDeclarationOperation declaration => declaration
-                        .GetDeclaredVariables()
-                        .FirstOrDefault()
-                        ?.Type,
-                    IVariableDeclarationGroupOperation group => group
-                        .Declarations.SelectMany(declaration => declaration.GetDeclaredVariables())
-                        .FirstOrDefault()
-                        ?.Type,
-                    _ => null,
-                };
-            }
-
-            if (current is StatementSyntax or ArgumentSyntax)
-                return null;
-        }
-
-        return null;
     }
 
     private sealed record Caller(

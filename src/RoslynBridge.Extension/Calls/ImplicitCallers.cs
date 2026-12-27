@@ -30,19 +30,20 @@ internal static class ImplicitCallers
         if (scans == ImplicitScan.None)
             return [];
 
+        // An ordinary unsealed Dispose only reaches foreach through direct inheritance, not IDisposable
         List<ISymbol> baseTargets =
-        [
-            .. symbol
-                .Definition.BaseMembers.Select(CallWalker.Normalize)
-                .Distinct(SymbolEqualityComparer.Default),
-        ];
+            scans == ImplicitScan.ForEach && !symbol.ContainingType.IsEnumerator
+                ? []
+                :
+                [
+                    .. symbol
+                        .Definition.BaseMembers.Select(CallWalker.Normalize)
+                        .Distinct(SymbolEqualityComparer.Default),
+                ];
         var callers = new List<ImplicitCaller>();
-        var projects = baseTargets
-            .Prepend(target)
-            .Select(member => solution.GetProject(member.ContainingAssembly, cancellationToken))
-            .SelectMany(solution.ProjectsThatSee)
-            .DistinctBy(project => project.Id);
-        foreach (var project in projects)
+        foreach (
+            var project in solution.ProjectsThatSee(baseTargets.Prepend(target), cancellationToken)
+        )
         {
             foreach (var document in project.Documents)
             {
@@ -104,12 +105,18 @@ internal static class ImplicitCallers
 
                 if (
                     through is not null
-                    && !await CallersHandler.MayHoldAsync(
-                        call.Receiver,
-                        symbol.ContainingType,
-                        model.Compilation,
-                        document.Project.Solution,
-                        cancellationToken
+                    && (
+                        (
+                            call.Receiver is INamedTypeSymbol { IsEnumerator: true }
+                            && !symbol.ContainingType.IsEnumerator
+                        )
+                        || !await ReceiverFilter.MayHoldAsync(
+                            call.Receiver,
+                            symbol.ContainingType,
+                            model.Compilation,
+                            document.Project.Solution,
+                            cancellationToken
+                        )
                     )
                 )
                 {
@@ -130,7 +137,7 @@ internal static class ImplicitCallers
         out ISymbol? through
     )
     {
-        if (IsSameMember(callee, target))
+        if (callee.IsSameMember(target))
         {
             through = null;
             return true;
@@ -138,7 +145,7 @@ internal static class ImplicitCallers
 
         foreach (var candidate in baseTargets)
         {
-            if (IsSameMember(callee, candidate))
+            if (callee.IsSameMember(candidate))
             {
                 through = candidate;
                 return true;
@@ -164,15 +171,6 @@ internal static class ImplicitCallers
 
         return operation;
     }
-
-    // Symbols of different compilations are never equal, so they are matched by their documentation ID
-    // That also matches a type that an assembly forwards, such as one of netstandard and System.Collections
-    private static bool IsSameMember(ISymbol callee, ISymbol target) =>
-        SymbolEqualityComparer.Default.Equals(callee, target)
-        || (
-            callee.GetDocumentationCommentId() is { } id
-            && string.Equals(id, target.GetDocumentationCommentId(), StringComparison.Ordinal)
-        );
 
     // The member that the callers finder names: lambdas belong to their member, and accessors to their property
     private static ISymbol? EnclosingMember(

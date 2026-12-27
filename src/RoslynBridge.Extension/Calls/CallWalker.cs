@@ -55,6 +55,15 @@ internal sealed class CallWalker(CallScope scope) : OperationWalker
 
     private readonly List<CallSite> _calls = [];
 
+    /// <summary>
+    /// Throws when Roslyn lacks the internal property needed for short-circuit operators.
+    /// </summary>
+    public static void EnsureSupported()
+    {
+        if (_binaryUnaryOperator is null)
+            throw new MissingMemberException("BinaryOperation", "UnaryOperatorMethod");
+    }
+
     public IReadOnlyList<CallSite> Calls => _calls;
 
     /// <summary>
@@ -462,6 +471,10 @@ internal sealed class CallWalker(CallScope scope) : OperationWalker
                 ArgumentList.Arguments: [{ Expression: var argument }, ..],
             } => argument,
             ElementBindingExpressionSyntax
+            {
+                ArgumentList.Arguments: [{ Expression: var argument }, ..],
+            } => argument,
+            ImplicitElementAccessSyntax
             {
                 ArgumentList.Arguments: [{ Expression: var argument }, ..],
             } => argument,

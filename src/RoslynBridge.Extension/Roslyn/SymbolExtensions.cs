@@ -159,6 +159,27 @@ internal static partial class SymbolExtensions
             };
 
         /// <summary>
+        /// The implementing part of a partial member, or null when there is none.
+        /// </summary>
+        public ISymbol? Implementation =>
+            symbol.OriginalDefinition switch
+            {
+                IMethodSymbol { PartialImplementationPart: { } implementation } => implementation,
+                IPropertySymbol { PartialImplementationPart: { } implementation } => implementation,
+                IEventSymbol { PartialImplementationPart: { } implementation } => implementation,
+                _ => null,
+            };
+
+        // Symbols of different compilations are never equal, so they are matched by their documentation ID
+        // That also matches a type that an assembly forwards, such as one of netstandard and System.Collections
+        public bool IsSameMember(ISymbol other) =>
+            SymbolEqualityComparer.Default.Equals(symbol, other)
+            || (
+                symbol.GetDocumentationCommentId() is { } id
+                && string.Equals(id, other.GetDocumentationCommentId(), StringComparison.Ordinal)
+            );
+
+        /// <summary>
         /// The first part in path order, so every project that compiles a part agrees on it.
         /// </summary>
         public DeclarationKey? DeclarationKey =>

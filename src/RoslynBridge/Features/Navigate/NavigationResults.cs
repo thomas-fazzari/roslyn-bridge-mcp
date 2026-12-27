@@ -149,6 +149,8 @@ internal sealed record RelatedSymbols(
 
     public IReadOnlyList<string> Unresolved { get; init; } = [];
 
+    public string? CallSiteFile { get; init; }
+
     public override bool IsEmpty =>
         this
             is {
@@ -162,6 +164,9 @@ internal sealed record RelatedSymbols(
 
     internal override void Write(StringBuilder text, int budget)
     {
+        if (CallSiteFile is { } callSiteFile && Items.Any(item => item.Calls.Count > 0))
+            text.Append("call sites in ").Append(callSiteFile).Append('\n');
+
         foreach (var symbol in Items)
         {
             AppendSymbolTree(text, symbol, indent: string.Empty);

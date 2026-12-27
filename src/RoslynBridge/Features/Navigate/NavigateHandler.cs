@@ -162,6 +162,17 @@ internal sealed partial class NavigateHandler(
         if (named.IsError(out var namesError, out var items))
             return namesError;
 
+        var requestedFile = paths.TryGetWorkspaceFile(position.Uri);
+        var callSiteFile = CallSiteFile(request.Action, hierarchy, requestedFile);
+        var reportedCallSiteFile =
+            callSiteFile is not null
+            && !string.Equals(
+                callSiteFile.FullPath,
+                requestedFile?.FullPath,
+                StringComparison.Ordinal
+            )
+                ? callSiteFile.RelativePath
+                : null;
         var result = symbols with
         {
             Items = items,
@@ -171,16 +182,13 @@ internal sealed partial class NavigateHandler(
             Unresolved = hierarchy.Unresolved,
             Hierarchy = hierarchy.Prepared ? request.Action.ToLspAction() : null,
             CompilerCallsMissing = hierarchy.CompilerCallsMissing,
+            CallSiteFile = reportedCallSiteFile,
         };
         if (!request.Context)
             return result;
 
-        // Outgoing call sites are in the requested document, not in the callee's file
-        var callSiteFile =
-            request.Action is NavigationAction.Callees
-                ? paths.TryGetWorkspaceFile(position.Uri)
-                : null;
-        return result.WithSourceLines(callSiteFile);
+        // Outgoing call sites are in the walked declaration's file, not in the callee's file
+        return result.WithSourceLines(request.Action is NavigationAction.Callees, callSiteFile);
     }
 
     private async Task<Result<Hierarchy>> CallsAsync(
@@ -203,6 +211,8 @@ internal sealed partial class NavigateHandler(
                         External = found.External,
                         Generated = found.Generated,
                         Unresolved = found.Unbound.InactiveFiles(paths),
+                        CallSiteUri = found.Uri,
+                        HasCallSiteUri = action is NavigationAction.Callees,
                     }
                 ),
             UseLspRequest => await ExpandCallsAsync(action, position, cancellationToken),
@@ -275,7 +285,26 @@ internal sealed partial class NavigateHandler(
             accesses,
             Prepared: items.Length > 0,
             CompilerCallsMissing: items.Any(item => LspSymbolKinds.CanHideCalls(item.Symbol.Kind))
-        );
+        )
+        {
+            CallSiteUri =
+                action is NavigationAction.Callees ? items.FirstOrDefault()?.Symbol.Uri : null,
+        };
+    }
+
+    private WorkspaceFilePath? CallSiteFile(
+        NavigationAction action,
+        Hierarchy hierarchy,
+        WorkspaceFilePath? requestedFile
+    )
+    {
+        if (action is not NavigationAction.Callees)
+            return null;
+
+        if (hierarchy.CallSiteUri is { } uri)
+            return paths.TryGetWorkspaceFile(uri);
+
+        return hierarchy.HasCallSiteUri ? null : requestedFile;
     }
 
     // Outgoing calls also list property, field and constant accesses, which hide the calls
@@ -308,5 +337,9 @@ internal sealed partial class NavigateHandler(
         public int Generated { get; init; }
 
         public IReadOnlyList<string> Unresolved { get; init; } = [];
+
+        public string? CallSiteUri { get; init; }
+
+        public bool HasCallSiteUri { get; init; }
     }
 }

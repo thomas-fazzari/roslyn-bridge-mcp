@@ -20,6 +20,8 @@ internal sealed class CalleesHandler
 {
     private static readonly CalleesResponse _notFound = new(Found: false, [], External: 0);
 
+    public CalleesHandler() => CallWalker.EnsureSupported();
+
     public async Task<CalleesResponse> ExecuteAsync(
         PositionRequest message,
         ExtensionDocumentMessageContext context,
@@ -32,7 +34,8 @@ internal sealed class CalleesHandler
 
         var walker = new CallWalker(CallScope.AllCalls);
         var walked = false;
-        foreach (var reference in ImplementationPart(symbol).DeclaringSyntaxReferences)
+        string? walkedUri = null;
+        foreach (var reference in (symbol.Implementation ?? symbol).DeclaringSyntaxReferences)
         {
             var declaration = await reference.GetSyntaxAsync(cancellationToken);
             if (
@@ -45,6 +48,11 @@ internal sealed class CalleesHandler
             }
 
             walked = true;
+            walkedUri ??=
+                source is not SourceGeneratedDocument && source.FilePath is { } path
+                    ? path.ToLspUri()
+                    : null;
+
             foreach (var operation in OperationRoots(model, declaration, cancellationToken))
             {
                 walker.Visit(operation);
@@ -54,11 +62,12 @@ internal sealed class CalleesHandler
         if (!walked)
             return _notFound;
 
-        return await CallsAsync(walker.Calls, solution, cancellationToken);
+        return await CallsAsync(walker.Calls, walkedUri, solution, cancellationToken);
     }
 
     private static async Task<CalleesResponse> CallsAsync(
         IReadOnlyList<CallSite> sites,
+        string? uri,
         Solution solution,
         CancellationToken cancellationToken
     )
@@ -95,7 +104,12 @@ internal sealed class CalleesHandler
             );
         }
 
-        return new CalleesResponse(Found: true, calls, ExternalCount(sites, cancellationToken));
+        return new CalleesResponse(
+            Found: true,
+            calls,
+            ExternalCount(sites, cancellationToken),
+            uri
+        );
     }
 
     private static int ExternalCount(
@@ -129,15 +143,6 @@ internal sealed class CalleesHandler
         && call.Site.SourceTree?.GetRoot(cancellationToken)
             .FindNode(call.Site.SourceSpan, getInnermostNodeForTie: true)
             is ConstructorDeclarationSyntax;
-
-    private static ISymbol ImplementationPart(ISymbol symbol) =>
-        symbol.OriginalDefinition switch
-        {
-            IMethodSymbol { PartialImplementationPart: { } implementation } => implementation,
-            IPropertySymbol { PartialImplementationPart: { } implementation } => implementation,
-            IEventSymbol { PartialImplementationPart: { } implementation } => implementation,
-            _ => symbol,
-        };
 
     // Non-callable declarations, such as a type with a primary ctor, stay with callHierarchy
     private static bool IsCallableDeclaration(SyntaxNode declaration) =>

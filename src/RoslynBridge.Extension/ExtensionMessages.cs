@@ -90,10 +90,12 @@ internal sealed record IncomingCall(
 /// <param name="Found">False when the caller must ask callHierarchy/outgoingCalls instead.</param>
 /// <param name="Calls">Callees declared in source, in the shape of LSP outgoing calls. Properties, fields and events are listed too.</param>
 /// <param name="External">The number of distinct methods declared outside the workspace that the member calls.</param>
+/// <param name="Uri">The file holding the walked declaration, or null when it is not a workspace source file.</param>
 internal sealed record CalleesResponse(
     [property: JsonPropertyName("found")] bool Found,
     [property: JsonPropertyName("calls")] IReadOnlyList<OutgoingCall> Calls,
-    [property: JsonPropertyName("external")] int External
+    [property: JsonPropertyName("external")] int External,
+    [property: JsonPropertyName("uri")] string? Uri = null
 );
 
 /// <param name="FromRanges">The call sites, in the requested declaration.</param>

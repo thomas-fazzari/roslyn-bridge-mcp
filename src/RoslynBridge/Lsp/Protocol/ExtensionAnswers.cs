@@ -128,11 +128,13 @@ internal sealed record ExtensionExpression(
 /// </param>
 /// <param name="External">For callees, the number of distinct methods outside the workspace that the member calls. Callers leave it at 0.</param>
 /// <param name="Generated">For callers, the calls in source-generated documents, which are only counted.</param>
+/// <param name="Uri">For callees, the file holding the walked declaration, when it is a workspace source file.</param>
 internal sealed record ExtensionCalls(
     [property: JsonRequired] bool Found,
     [property: JsonRequired] LspCall[] Calls,
     int External = 0,
-    int Generated = 0
+    int Generated = 0,
+    string? Uri = null
 ) : IExtensionAnswer
 {
     public LspLocation[] Unbound { get; init; } = [];
