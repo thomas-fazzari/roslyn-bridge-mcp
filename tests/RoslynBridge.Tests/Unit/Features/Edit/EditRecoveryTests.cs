@@ -104,11 +104,22 @@ public sealed class EditRecoveryTests : TempWorkspaceTests
 
         response.Should().BeError(ErrorCodes.LSP);
         var lines = ResultLines.Lines(ResponseText(response));
-        lines.Should().Contain("failed step: command");
+
+        var writes =
+            (failing.Action is LspAction.CodeActions ? 1 : 0) + (serverWritesInCommand ? 1 : 0);
+        var applied =
+            writes == 1
+                ? "applied: 1 file, 1 operation, Roslyn not synchronized"
+                : "applied: 2 files, 2 operations, Roslyn not synchronized";
+
+        lines.Should().Contain("failed step: command").And.Contain(applied);
+
         if (failing.Action is LspAction.CodeActions)
             lines.Should().Contain($"change {SOURCE_FILE}");
+
         if (serverWritesInCommand)
             lines.Should().Contain("change Callback.cs");
+
         launches.Should().Be(1);
 
         var reused = await tool.ExecuteAsync(

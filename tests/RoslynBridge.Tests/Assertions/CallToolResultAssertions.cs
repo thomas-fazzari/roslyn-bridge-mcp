@@ -19,23 +19,18 @@ internal sealed class CallToolResultAssertions(
 {
     protected override string Identifier => "tool response";
 
-    public AndConstraint<CallToolResultAssertions> BeError(
-        string code,
-        string because = "",
-        params object[] becauseArgs
-    )
+    public AndConstraint<CallToolResultAssertions> BeError(string code)
     {
         CurrentAssertionChain
-            .BecauseOf(because, becauseArgs)
             .ForCondition(Subject.IsError is true)
             .FailWith(
-                "Expected {context:tool response} to be an error{reason}, but it succeeded with {0}",
+                "Expected {context:tool response} to be an error, but it succeeded with {0}",
                 () => ResponseText(Subject)
             )
             .Then.Given(() => ErrorCode(Subject))
             .ForCondition(actual => string.Equals(actual, code, StringComparison.Ordinal))
             .FailWith(
-                "Expected {context:tool response} to have error code {0}{reason}, but found {1} in {2}",
+                "Expected {context:tool response} to have error code {0}, but found {1} in {2}",
                 _ => code,
                 actual => actual,
                 _ => ResponseText(Subject)
@@ -43,16 +38,12 @@ internal sealed class CallToolResultAssertions(
         return new AndConstraint<CallToolResultAssertions>(this);
     }
 
-    public AndConstraint<CallToolResultAssertions> BeSuccessful(
-        string because = "",
-        params object[] becauseArgs
-    )
+    public AndConstraint<CallToolResultAssertions> BeSuccessful()
     {
         CurrentAssertionChain
-            .BecauseOf(because, becauseArgs)
             .ForCondition(Subject.IsError is not true)
             .FailWith(
-                "Expected {context:tool response} to be successful{reason}, but it failed with {0}",
+                "Expected {context:tool response} to be successful, but it failed with {0}",
                 () => ResponseText(Subject)
             );
         return new AndConstraint<CallToolResultAssertions>(this);

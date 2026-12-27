@@ -5,7 +5,6 @@ using Microsoft.Extensions.Time.Testing;
 using ModelContextProtocol;
 using ModelContextProtocol.Protocol;
 using RoslynBridge.Features.Edit;
-using RoslynBridge.Features.Server;
 using RoslynBridge.Features.Symbols;
 using RoslynBridge.Lsp.Protocol;
 using RoslynBridge.Routing;
@@ -40,8 +39,8 @@ public sealed class WorkspaceRoutingTests : TempWorkspaceTests
         var outside = Directory.CreateDirectory(Path.Combine(Root, "Outside")).FullName;
         Directory.CreateDirectory(Path.Combine(outside, "Inner"));
         Directory.CreateDirectory(Path.Combine(Root, "AllowedToo"));
-        CreateLink(Path.Combine(_allowed, "Link"), outside);
-        CreateLink(Path.Combine(_allowed, "Chain"), Path.Combine("Link", "Inner"));
+        CreateDirectoryLink(Path.Combine(_allowed, "Link"), outside);
+        CreateDirectoryLink(Path.Combine(_allowed, "Chain"), Path.Combine("Link", "Inner"));
         await using var server = await StartAsync();
 
         var response = await SearchAsync(server, Path.Combine(Root, workspace));
@@ -97,17 +96,29 @@ public sealed class WorkspaceRoutingTests : TempWorkspaceTests
     {
         await using var server = await StartAsync();
         var roots = Workspaces(WorkspacePool.MAXIMUM_OPEN_WORKSPACES + 1);
-        foreach (var root in roots)
+        foreach (var root in roots[..^1])
         {
             (await SearchAsync(server, root)).Should().BeSuccessful();
+            _time.Advance(TimeSpan.FromSeconds(1));
         }
+
+        (await SearchAsync(server, roots[0])).Should().BeSuccessful();
+        _time.Advance(TimeSpan.FromSeconds(1));
+        (await SearchAsync(server, roots[^1])).Should().BeSuccessful();
 
         _launched
             .Where(launch => !launch.Server.HasExited)
             .Should()
             .HaveCount(WorkspacePool.MAXIMUM_OPEN_WORKSPACES);
-        _launched.First().Server.HasExited.Should().BeTrue();
-        (await SearchAsync(server, roots[0])).Should().BeSuccessful();
+        _launched
+            .Single(launch => string.Equals(launch.Root, roots[1], StringComparison.Ordinal))
+            .Server.HasExited.Should()
+            .BeTrue();
+        _launched
+            .Single(launch => string.Equals(launch.Root, roots[0], StringComparison.Ordinal))
+            .Server.HasExited.Should()
+            .BeFalse();
+        (await SearchAsync(server, roots[1])).Should().BeSuccessful();
     }
 
     [Theory]
@@ -138,6 +149,7 @@ public sealed class WorkspaceRoutingTests : TempWorkspaceTests
     [Fact(Timeout = TIMEOUT_MILLISECONDS)]
     public async Task ParallelCallsToANewWorkspaceCloseOnlyOneOtherAsync()
     {
+        var cancellationToken = TestContext.Current.CancellationToken;
         var close = NewSignal();
         await using var server = await StartAsync(fake => fake.OnShutdown = () => close.Task);
         var roots = Workspaces(WorkspacePool.MAXIMUM_OPEN_WORKSPACES + 1);
@@ -146,18 +158,20 @@ public sealed class WorkspaceRoutingTests : TempWorkspaceTests
             (await SearchAsync(server, root)).Should().BeSuccessful();
         }
 
+        using var waiting = new SemaphoreSlim(0);
+        server.Pool.OnWait = () => waiting.Release();
         var calls = Enumerable
             .Range(0, WorkspacePool.MAXIMUM_OPEN_WORKSPACES)
             .Select(_ => SearchAsync(server, roots[^1]))
             .ToArray();
-        // Status answers after the server received the calls
-        (await StatusAsync(server, roots[^1])).Should().BeSuccessful();
+        for (var index = 0; index < calls.Length; index++)
+        {
+            await waiting.WaitAsync(cancellationToken);
+        }
+
         close.SetResult();
 
-        foreach (
-            var response in await Task.WhenAll(calls)
-                .WaitAsync(TestContext.Current.CancellationToken)
-        )
+        foreach (var response in await Task.WhenAll(calls).WaitAsync(cancellationToken))
         {
             response.Should().BeSuccessful();
         }
@@ -168,6 +182,7 @@ public sealed class WorkspaceRoutingTests : TempWorkspaceTests
     [Fact(Timeout = TIMEOUT_MILLISECONDS)]
     public async Task CallDuringTheCloseOfAnIdleWorkspaceOpensItAgainAsync()
     {
+        var cancellationToken = TestContext.Current.CancellationToken;
         var root = Workspace("First");
         var closing = NewSignal();
         var close = NewSignal();
@@ -180,11 +195,12 @@ public sealed class WorkspaceRoutingTests : TempWorkspaceTests
         );
         (await SearchAsync(server, root)).Should().BeSuccessful();
         _time.Advance(WorkspacePool.IdleTimeout);
-        await closing.Task.WaitAsync(TestContext.Current.CancellationToken);
+        await closing.Task.WaitAsync(cancellationToken);
 
+        var waiting = NewSignal();
+        server.Pool.OnWait = () => waiting.TrySetResult();
         var call = SearchAsync(server, root);
-        // Status answers after the server received the call
-        (await StatusAsync(server, root)).Should().BeSuccessful();
+        await waiting.Task.WaitAsync(cancellationToken);
         close.SetResult();
 
         (await call).Should().BeSuccessful();
@@ -194,6 +210,7 @@ public sealed class WorkspaceRoutingTests : TempWorkspaceTests
     [Fact(Timeout = TIMEOUT_MILLISECONDS)]
     public async Task RunningCallKeepsItsWorkspaceOpenAsync()
     {
+        var cancellationToken = TestContext.Current.CancellationToken;
         var roots = Workspaces(WorkspacePool.MAXIMUM_OPEN_WORKSPACES + 1);
         var answer = new TaskCompletionSource<JsonNode?>(
             TaskCreationOptions.RunContinuationsAsynchronously
@@ -212,11 +229,13 @@ public sealed class WorkspaceRoutingTests : TempWorkspaceTests
         var running = roots[..^1].Select(root => SearchAsync(server, root)).ToArray();
         foreach (var _ in running)
         {
-            await searching.WaitAsync(TestContext.Current.CancellationToken);
+            await searching.WaitAsync(cancellationToken);
         }
 
+        var queued = NewSignal();
+        server.Pool.OnWait = () => queued.TrySetResult();
         var waiting = SearchAsync(server, roots[^1]);
-        (await StatusAsync(server, roots[^1])).Should().BeSuccessful();
+        await queued.Task.WaitAsync(cancellationToken);
 
         waiting.IsCompleted.Should().BeFalse();
         _launched.Should().OnlyContain(launch => !launch.Server.HasExited);
@@ -278,23 +297,8 @@ public sealed class WorkspaceRoutingTests : TempWorkspaceTests
     private string[] Workspaces(int count) =>
         [.. Enumerable.Range(0, count).Select(index => Workspace($"Workspace{index}"))];
 
-    private static void CreateLink(string link, string target)
-    {
-        try
-        {
-            Directory.CreateSymbolicLink(link, target);
-        }
-        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
-        {
-            Assert.Skip("Creating a symbolic link needs privileges on this platform.");
-        }
-    }
-
     private static Task<CallToolResult> SearchAsync(ToolServer server, string? workspace) =>
         CallAsync(server, SymbolsTool.Name, workspace, ("query", "Greeter"));
-
-    private static Task<CallToolResult> StatusAsync(ToolServer server, string workspace) =>
-        CallAsync(server, ServerTool.Name, workspace, ("action", "status"));
 
     private static Task<CallToolResult> EditAsync(
         ToolServer server,

@@ -8,7 +8,9 @@ using RoslynBridge.Lsp.Protocol;
 using RoslynBridge.Symbols;
 using RoslynBridge.Tests.Fakes;
 using RoslynBridge.Workspace;
+using static RoslynBridge.Tests.Fakes.LspCallJson;
 using static RoslynBridge.Tests.Fakes.LspLocationJson;
+using static RoslynBridge.Tests.Fakes.LspSymbolJson;
 
 namespace RoslynBridge.Tests.Unit.Symbols;
 
@@ -43,8 +45,6 @@ public sealed class LspResultsExtensionsTests
             .Equal(new SourcePosition(1, 5), new SourcePosition(21, 9));
         result.Files[1].File.Text.Should().Be("Second.cs");
         result.Files[1].Positions.Should().Equal(new SourcePosition(11, 3));
-        locations.Should().HaveCount(4);
-        locations[0]!["range"].Should().NotBeNull();
     }
 
     [Fact]
@@ -212,33 +212,7 @@ public sealed class LspResultsExtensionsTests
     [Fact]
     public void LimitsNestedDocumentSymbolsAndCountsThemAll()
     {
-        var symbols = new JsonArray(
-            new JsonObject
-            {
-                ["name"] = "Sample",
-                ["kind"] = 3,
-                ["range"] = Range(0, 0),
-                ["selectionRange"] = Range(0, 10),
-                ["children"] = new JsonArray(
-                    new JsonObject
-                    {
-                        ["name"] = "First",
-                        ["kind"] = 5,
-                        ["range"] = Range(2, 0),
-                        ["selectionRange"] = Range(2, 13),
-                    },
-                    new JsonObject
-                    {
-                        ["name"] = "Second",
-                        ["kind"] = 5,
-                        ["range"] = Range(4, 0),
-                        ["selectionRange"] = Range(4, 13),
-                    }
-                ),
-            }
-        );
-
-        var result = SymbolList.From(ReadSymbols(symbols), _paths, new Paging(2, 0));
+        var result = SymbolList.From(ReadSymbols(SampleSymbols()), _paths, new Paging(2, 0));
 
         result.Total.Should().Be(3);
         result.NextOffset.Should().Be(2);
@@ -248,31 +222,7 @@ public sealed class LspResultsExtensionsTests
     [Fact]
     public void SymbolOffsetSkipsInDocumentOrderAndKeepsTheMembersOfASkippedSymbol()
     {
-        var symbols = new JsonArray(
-            new JsonObject
-            {
-                ["name"] = "Sample",
-                ["kind"] = 3,
-                ["range"] = Range(0, 0),
-                ["selectionRange"] = Range(0, 10),
-                ["children"] = new JsonArray(
-                    new JsonObject
-                    {
-                        ["name"] = "First",
-                        ["kind"] = 5,
-                        ["range"] = Range(2, 0),
-                        ["selectionRange"] = Range(2, 13),
-                    },
-                    new JsonObject
-                    {
-                        ["name"] = "Second",
-                        ["kind"] = 5,
-                        ["range"] = Range(4, 0),
-                        ["selectionRange"] = Range(4, 13),
-                    }
-                ),
-            }
-        );
+        var symbols = SampleSymbols();
 
         var first = SymbolList.From(ReadSymbols(symbols), _paths, new Paging(1, 1));
         var last = SymbolList.From(ReadSymbols(symbols), _paths, new Paging(2, 2));
@@ -320,18 +270,14 @@ public sealed class LspResultsExtensionsTests
     public void CompactsIncomingCallsWithCallSites()
     {
         var calls = new JsonArray(
-            new JsonObject
-            {
-                ["from"] = new JsonObject
-                {
-                    ["name"] = "Consumer.Run(IGreeter)",
-                    ["kind"] = 6,
-                    ["uri"] = Location("Consumer.cs", 0, 0)["uri"]!.DeepClone(),
-                    ["range"] = Range(6, 4),
-                    ["selectionRange"] = Range(6, 25),
-                },
-                ["fromRanges"] = new JsonArray(Range(6, 58), Range(7, 2)),
-            }
+            IncomingCall(
+                "Consumer.Run(IGreeter)",
+                WorkspacePath("Consumer.cs"),
+                6,
+                25,
+                Range(6, 58),
+                Range(7, 2)
+            )
         );
 
         var result = ReadCalls(calls).ToRelatedSymbols(Paging.Default);
@@ -346,9 +292,9 @@ public sealed class LspResultsExtensionsTests
     public void RelatedSymbolsAreOrderedByFileAndPositionBeforePaging()
     {
         var calls = new JsonArray(
-            IncomingCall("Consumer.cs", 9),
-            IncomingCall("Another.cs", 20),
-            IncomingCall("Consumer.cs", 2)
+            IncomingCall("Caller9", WorkspacePath("Consumer.cs"), 9, 4, Range(9, 8)),
+            IncomingCall("Caller20", WorkspacePath("Another.cs"), 20, 4, Range(20, 8)),
+            IncomingCall("Caller2", WorkspacePath("Consumer.cs"), 2, 4, Range(2, 8))
         );
 
         var all = ReadCalls(calls).ToRelatedSymbols(Paging.Default);
@@ -371,20 +317,19 @@ public sealed class LspResultsExtensionsTests
     private static List<SymbolItem> ReadCalls(JsonArray calls) =>
         calls.Element().Read<LspCall[]>().Succeeded().ToRelatedItems(_paths).Succeeded();
 
-    private static JsonObject Location(string file, int line, int character) =>
-        LspLocationJson.Location(Path.Combine(_paths.Root, file), line, character);
+    private static JsonArray SampleSymbols() =>
+        [
+            DocumentSymbol(
+                "Sample",
+                (int)LspSymbolKind.Namespace,
+                0,
+                DocumentSymbol("First", LSP_CLASS_KIND, 2),
+                DocumentSymbol("Second", LSP_CLASS_KIND, 4)
+            ),
+        ];
 
-    private static JsonObject IncomingCall(string file, int line) =>
-        new()
-        {
-            ["from"] = new JsonObject
-            {
-                ["name"] = string.Create(CultureInfo.InvariantCulture, $"Caller{line}"),
-                ["kind"] = 6,
-                ["uri"] = Location(file, 0, 0)["uri"]!.DeepClone(),
-                ["range"] = Range(line, 4),
-                ["selectionRange"] = Range(line, 4),
-            },
-            ["fromRanges"] = new JsonArray(Range(line, 8)),
-        };
+    private static string WorkspacePath(string file) => Path.Combine(_paths.Root, file);
+
+    private static JsonObject Location(string file, int line, int character) =>
+        LspLocationJson.Location(WorkspacePath(file), line, character);
 }

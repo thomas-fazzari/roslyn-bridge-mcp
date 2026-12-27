@@ -34,11 +34,29 @@ public abstract class TempWorkspaceTests : IDisposable
         }
     }
 
+    protected static void CreateFileLink(string link, string target) =>
+        CreateLink(() => File.CreateSymbolicLink(link, target));
+
+    protected static void CreateDirectoryLink(string link, string target) =>
+        CreateLink(() => Directory.CreateSymbolicLink(link, target));
+
     protected virtual void Dispose(bool disposing)
     {
         if (!disposing)
             return;
 
         Directory.Delete(Root, recursive: true);
+    }
+
+    private static void CreateLink(Action create)
+    {
+        try
+        {
+            create();
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            Assert.Skip("Creating a symbolic link needs privileges on this platform.");
+        }
     }
 }

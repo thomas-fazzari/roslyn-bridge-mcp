@@ -2,11 +2,9 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 using RoslynBridge.Contracts;
-using RoslynBridge.Lsp;
 using RoslynBridge.Lsp.Protocol;
-using RoslynBridge.Settings;
 using RoslynBridge.Tests.Assertions;
-using static RoslynBridge.Tests.Fakes.LspLocationJson;
+using static RoslynBridge.Tests.Fakes.LspCallJson;
 using static RoslynBridge.Tests.Fakes.LspSymbolJson;
 using static RoslynBridge.Tests.Unit.TestHelpers;
 
@@ -29,7 +27,9 @@ public sealed class HierarchyToolTests : TempWorkspaceTests
                     Task.FromResult<JsonNode?>(
                         method switch
                         {
-                            LspMethods.TEXT_DOCUMENT_PREPARE_CALL_HIERARCHY => PreparedItem(),
+                            LspMethods.TEXT_DOCUMENT_PREPARE_CALL_HIERARCHY => new JsonArray(
+                                CallItem("A.Run()")
+                            ),
                             LspMethods.CALL_HIERARCHY_OUTGOING_CALLS => new JsonArray(
                                 OutgoingCall("Box.Box()", box, METHOD_LINE, METHOD_CHARACTER),
                                 OutgoingCall("Greeter.Greeter(string)", greeter, 0, 6)
@@ -46,7 +46,7 @@ public sealed class HierarchyToolTests : TempWorkspaceTests
                     )
             )
         );
-        using var tool = CreateTool(session);
+        using var tool = CreateTool(Root, session);
 
         var response = await tool.ExecuteAsync(
             new LspRequest
@@ -85,12 +85,12 @@ public sealed class HierarchyToolTests : TempWorkspaceTests
                         method
                             is LspMethods.TEXT_DOCUMENT_PREPARE_CALL_HIERARCHY
                                 or LspMethods.TEXT_DOCUMENT_PREPARE_TYPE_HIERARCHY
-                            ? PreparedItem()
+                            ? new JsonArray(CallItem("A.Run()"))
                             : null
                     )
             )
         );
-        using var tool = CreateTool(session);
+        using var tool = CreateTool(Root, session);
 
         var response = await tool.ExecuteAsync(
             new LspRequest
@@ -113,7 +113,7 @@ public sealed class HierarchyToolTests : TempWorkspaceTests
     {
         await WriteFileAsync(Root, SOURCE_FILE, SOURCE_TEXT);
         await using var session = CreateSession(Root, FakeServer());
-        using var tool = CreateTool(session);
+        using var tool = CreateTool(Root, session);
 
         var response = await tool.ExecuteAsync(
             new LspRequest
@@ -128,23 +128,4 @@ public sealed class HierarchyToolTests : TempWorkspaceTests
 
         ResponseText(response).Should().Be("no symbols");
     }
-
-    private static JsonArray PreparedItem() =>
-        [new JsonObject { ["name"] = "A.Run()", ["kind"] = (int)LspSymbolKind.Method }];
-
-    private static JsonObject OutgoingCall(string name, string path, int line, int character) =>
-        new()
-        {
-            ["to"] = new JsonObject
-            {
-                ["name"] = name,
-                ["kind"] = (int)LspSymbolKind.Method,
-                ["uri"] = new Uri(path).AbsoluteUri,
-                ["selectionRange"] = Range(line, character),
-            },
-            ["fromRanges"] = new JsonArray(),
-        };
-
-    private ToolClient CreateTool(RoslynSession session, BridgeOptions? options = null) =>
-        TestHelpers.CreateTool(Root, session, options);
 }

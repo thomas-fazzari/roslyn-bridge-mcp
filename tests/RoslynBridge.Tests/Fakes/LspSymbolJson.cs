@@ -30,16 +30,8 @@ internal static class LspSymbolJson
         {
             ["name"] = name,
             ["kind"] = LSP_CLASS_KIND,
-            ["range"] = new JsonObject
-            {
-                ["start"] = new JsonObject { ["line"] = 0, ["character"] = 0 },
-                ["end"] = new JsonObject { ["line"] = 2, ["character"] = 1 },
-            },
-            ["selectionRange"] = new JsonObject
-            {
-                ["start"] = new JsonObject { ["line"] = 0, ["character"] = 6 },
-                ["end"] = new JsonObject { ["line"] = 0, ["character"] = 16 },
-            },
+            ["range"] = LspLocationJson.Range(0, 0, 2, 1),
+            ["selectionRange"] = LspLocationJson.Range(0, 6, 0, 16),
             ["children"] = new JsonArray([.. children]),
         };
 
@@ -55,20 +47,13 @@ internal static class LspSymbolJson
         {
             ["name"] = name,
             ["kind"] = (int)LspSymbolKind.Method,
-            ["range"] = new JsonObject
-            {
-                ["start"] = new JsonObject { ["line"] = METHOD_LINE, ["character"] = 4 },
-                ["end"] = new JsonObject { ["line"] = METHOD_LINE, ["character"] = 30 },
-            },
-            ["selectionRange"] = new JsonObject
-            {
-                ["start"] = new JsonObject
-                {
-                    ["line"] = METHOD_LINE,
-                    ["character"] = METHOD_CHARACTER,
-                },
-                ["end"] = new JsonObject { ["line"] = METHOD_LINE, ["character"] = 20 },
-            },
+            ["range"] = LspLocationJson.Range(METHOD_LINE, 4, METHOD_LINE, 30),
+            ["selectionRange"] = LspLocationJson.Range(
+                METHOD_LINE,
+                METHOD_CHARACTER,
+                METHOD_LINE,
+                20
+            ),
         };
 
     public static JsonObject MethodSymbol(string name, string path) =>
@@ -79,24 +64,13 @@ internal static class LspSymbolJson
         int kind,
         int line,
         params JsonObject[] children
-    )
-    {
-        var position = new JsonObject { ["line"] = line, ["character"] = 4 };
-        return new JsonObject
+    ) =>
+        new()
         {
             ["name"] = name,
             ["kind"] = kind,
-            ["range"] = new JsonObject
-            {
-                ["start"] = position.DeepClone(),
-                ["end"] = position.DeepClone(),
-            },
-            ["selectionRange"] = new JsonObject
-            {
-                ["start"] = position,
-                ["end"] = position.DeepClone(),
-            },
+            ["range"] = LspLocationJson.Range(line, 4, line, 4),
+            ["selectionRange"] = LspLocationJson.Range(line, 4, line, 4),
             ["children"] = new JsonArray([.. children]),
         };
-    }
 }

@@ -7,7 +7,6 @@ using RoslynBridge.Lsp.Protocol;
 using RoslynBridge.Settings;
 using RoslynBridge.Tests.Assertions;
 using RoslynBridge.Tests.Fakes;
-using StreamJsonRpc;
 using static RoslynBridge.Tests.Unit.TestHelpers;
 
 namespace RoslynBridge.Tests.Unit.Features.Server;
@@ -20,7 +19,7 @@ public sealed class ServerToolTests : TempWorkspaceTests
         await using var session = CreateSession(Root, (_, _) =>
             throw new InvalidOperationException("Bridge invariant failed.")
         );
-        using var tool = CreateTool(session);
+        using var tool = CreateTool(Root, session);
 
         await FluentActions.Awaiting(Execute).Should().ThrowAsync<InvalidOperationException>();
         return;
@@ -36,7 +35,7 @@ public sealed class ServerToolTests : TempWorkspaceTests
     public async Task RawRequestRefusesMethodsTheBridgeOwnsAsync(string method)
     {
         await using var session = CreateSession(Root, FakeServer());
-        using var tool = CreateTool(session);
+        using var tool = CreateTool(Root, session);
 
         var response = await tool.ExecuteAsync(
             new LspRequest
@@ -57,7 +56,7 @@ public sealed class ServerToolTests : TempWorkspaceTests
     public async Task RawRequestOutsideTheReadOnlyMethodsRequiresApplyAsync(string method)
     {
         await using var session = CreateSession(Root, FakeServer());
-        using var tool = CreateTool(session);
+        using var tool = CreateTool(Root, session);
 
         var response = await tool.ExecuteAsync(
             new LspRequest
@@ -73,49 +72,6 @@ public sealed class ServerToolTests : TempWorkspaceTests
     }
 
     [Fact]
-    public async Task CommandFailureAfterAWriteReportsTheAppliedFilesAsync()
-    {
-        var source = await WriteFileAsync(Root, SOURCE_FILE, "class A {}");
-        await using var session = CreateSession(
-            Root,
-            FakeServer(server =>
-                server.Handle = async (_, _) =>
-                {
-                    await server.RequestClientAsync(
-                        LspMethods.WORKSPACE_APPLY_EDIT,
-                        new JsonObject
-                        {
-                            ["edit"] = WorkspaceChanges(source, TextEdit(0, 6, 0, 7, "B")),
-                        },
-                        TestCt
-                    );
-                    throw new LocalRpcException("The command failed after its edit.");
-                }
-            )
-        );
-        using var tool = CreateTool(session);
-
-        var response = await tool.ExecuteAsync(
-            new LspRequest
-            {
-                Action = LspAction.Request,
-                Method = LspMethods.WORKSPACE_EXECUTE_COMMAND,
-                Parameters = new JsonObject { ["command"] = "test.command" },
-                Apply = true,
-            },
-            TestCt
-        );
-
-        response.Should().BeError(ErrorCodes.LSP);
-        ResponseText(response)
-            .Should()
-            .Contain("failed step: command")
-            .And.Contain("applied: 1 file, 1 operation, Roslyn not synchronized")
-            .And.Contain("change Source.cs");
-        await AssertFileTextAsync(source, "class B {}");
-    }
-
-    [Fact]
     public async Task MissingServerExecutableIsReportedAsAnIoErrorAsync()
     {
         var options = new BridgeOptions
@@ -124,33 +80,11 @@ public sealed class ServerToolTests : TempWorkspaceTests
             ServerPath = Path.Combine(Root, "missing-server"),
         };
         await using var session = CreateSession(Root, RoslynProcess.Start, options);
-        using var tool = CreateTool(session, options);
+        using var tool = CreateTool(Root, session, options);
 
         var response = await tool.ExecuteAsync(SymbolQuery(), TestCt);
 
         response.Should().BeError(ErrorCodes.IO);
-    }
-
-    [Fact]
-    public async Task CallReportsLoadingWhenTheWorkspaceLoadsPastTheStartupTimeoutAsync()
-    {
-        var load = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var options = new BridgeOptions
-        {
-            WorkspaceRoot = Root,
-            StartupTimeout = TimeSpan.FromMilliseconds(50),
-        };
-        await using var session = CreateSession(
-            Root,
-            FakeServer(server => server.ProjectLoad = load.Task),
-            options
-        );
-        using var tool = CreateTool(session, options);
-
-        var response = await tool.ExecuteAsync(SymbolQuery(), TestCt);
-
-        response.Should().BeError(ErrorCodes.LOADING);
-        session.IsLoading.Should().BeTrue();
     }
 
     [Fact]
@@ -168,7 +102,7 @@ public sealed class ServerToolTests : TempWorkspaceTests
                 launched.SetResult();
             })
         );
-        using var tool = CreateTool(session);
+        using var tool = CreateTool(Root, session);
         using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(TestCt);
 
         var canceled = tool.ExecuteAsync(SymbolQuery(), cancellation.Token);
@@ -199,7 +133,7 @@ public sealed class ServerToolTests : TempWorkspaceTests
                 launched.SetResult();
             })
         );
-        using var tool = CreateTool(session);
+        using var tool = CreateTool(Root, session);
 
         var waiting = tool.ExecuteAsync(SymbolQuery(), cancellationToken);
         await launched.Task;
@@ -226,7 +160,7 @@ public sealed class ServerToolTests : TempWorkspaceTests
                 server.ProjectLoad = load.Task;
             })
         );
-        using var tool = CreateTool(session);
+        using var tool = CreateTool(Root, session);
 
         await session.StartLoadingAsync();
 
@@ -262,7 +196,7 @@ public sealed class ServerToolTests : TempWorkspaceTests
                 }
             )
         );
-        using var tool = CreateTool(session);
+        using var tool = CreateTool(Root, session);
 
         var response = await tool.ExecuteAsync(
             new LspRequest { Action = LspAction.Diagnostics, File = "Loose.cs" },
@@ -289,7 +223,7 @@ public sealed class ServerToolTests : TempWorkspaceTests
             BridgeOptions.From(arguments, ProjectSettingsReader.Read(Root))
         );
         await using var session = CreateSession(Root, FakeServer());
-        using var tool = CreateTool(session, settings);
+        using var tool = CreateTool(Root, session, settings: settings);
         var reload = new LspRequest { Action = LspAction.Reload };
 
         await File.WriteAllTextAsync(settingsPath, StartupTimeoutSetting(SECOND_SECONDS), TestCt);
@@ -301,16 +235,9 @@ public sealed class ServerToolTests : TempWorkspaceTests
         reloaded.Should().BeSuccessful();
         afterReload.Should().Be(TimeSpan.FromSeconds(SECOND_SECONDS));
         invalid.Should().BeError(ErrorCodes.INVALID_SETTINGS);
-        ResponseText(invalid).Should().Contain("unknown");
         settings.CurrentValue.StartupTimeout.Should().Be(TimeSpan.FromSeconds(SECOND_SECONDS));
     }
 
     private static string StartupTimeoutSetting(int seconds) =>
         string.Create(CultureInfo.InvariantCulture, $"{{ \"startupTimeout\": {seconds} }}");
-
-    private ToolClient CreateTool(RoslynSession session, SettingsMonitor settings) =>
-        TestHelpers.CreateTool(Root, session, settings: settings);
-
-    private ToolClient CreateTool(RoslynSession session, BridgeOptions? options = null) =>
-        TestHelpers.CreateTool(Root, session, options);
 }

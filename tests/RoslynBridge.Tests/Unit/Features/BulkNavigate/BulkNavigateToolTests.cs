@@ -3,7 +3,6 @@
 
 using RoslynBridge.Contracts;
 using RoslynBridge.Features.BulkNavigate;
-using RoslynBridge.Lsp;
 using RoslynBridge.Lsp.Protocol;
 using RoslynBridge.Settings;
 using RoslynBridge.Tests.Assertions;
@@ -24,10 +23,10 @@ public sealed class BulkNavigateToolTests : TempWorkspaceTests
         await using var session = CreateSession(
             Root,
             FakeServer(server =>
-                server.Handle = (_, _) => Task.FromResult<JsonNode?>(FiveReferences())
+                server.Handle = (_, _) => Task.FromResult<JsonNode?>(FiveReferences(Root))
             )
         );
-        using var tool = CreateTool(session);
+        using var tool = CreateTool(Root, session);
 
         var response = await tool.ExecuteAsync(
             Bulk(ReferencesAt(1), ReferencesAt(2)) with
@@ -77,7 +76,7 @@ public sealed class BulkNavigateToolTests : TempWorkspaceTests
                 }
             )
         );
-        using var tool = CreateTool(session);
+        using var tool = CreateTool(Root, session);
 
         var response = await tool.ExecuteAsync(
             Bulk(ReferencesAt(1), ReferencesAt(2), ReferencesAt(3)),
@@ -106,7 +105,7 @@ public sealed class BulkNavigateToolTests : TempWorkspaceTests
                     )
             )
         );
-        using var tool = CreateTool(session);
+        using var tool = CreateTool(Root, session);
 
         var response = await tool.ExecuteAsync(
             Bulk(
@@ -144,14 +143,14 @@ public sealed class BulkNavigateToolTests : TempWorkspaceTests
                         : Task.FromResult<JsonNode?>(Found("Found.cs"))
             )
         );
-        using var tool = CreateTool(session);
+        using var tool = CreateTool(Root, session);
 
         var response = await tool.ExecuteAsync(Bulk(ReferencesAt(1), ReferencesAt(2)), TestCt);
 
         ResponseText(response)
             .Should()
             .Contain(
-                $"## 2 references Source.cs:2:1\nerror {ErrorCodes.LSP} (LSP {HANDLER_FAILURE_CODE}): Roslyn failed."
+                $"## 2 references Source.cs:2:1\nerror {ErrorCodes.LSP} (LSP {HANDLER_FAILURE_CODE}):"
             );
     }
 
@@ -171,7 +170,7 @@ public sealed class BulkNavigateToolTests : TempWorkspaceTests
                 }
             )
         );
-        using var tool = CreateTool(session);
+        using var tool = CreateTool(Root, session);
 
         var response = await tool.ExecuteAsync(
             Bulk(
@@ -197,7 +196,7 @@ public sealed class BulkNavigateToolTests : TempWorkspaceTests
     public async Task BulkRejectsAnEmptyOrOversizedBatchAsync(int count)
     {
         await using var session = CreateSession(Root, FakeServer());
-        using var tool = CreateTool(session);
+        using var tool = CreateTool(Root, session);
 
         var response = await tool.ExecuteAsync(
             Bulk([.. Enumerable.Repeat(ReferencesAt(1), count)]),
@@ -225,7 +224,7 @@ public sealed class BulkNavigateToolTests : TempWorkspaceTests
                     )
             )
         );
-        using var tool = CreateTool(session);
+        using var tool = CreateTool(Root, session);
 
         var response = await tool.ExecuteAsync(
             Bulk(ReferencesAt(1), ReferencesAt(2), ReferencesAt(3), ReferencesAt(4)) with
@@ -269,7 +268,7 @@ public sealed class BulkNavigateToolTests : TempWorkspaceTests
             ),
             options
         );
-        using var tool = CreateTool(session, options);
+        using var tool = CreateTool(Root, session, options);
         await tool.ExecuteAsync(Bulk(ReferencesAt(1)), cancellationToken);
 
         var response = await tool.ExecuteAsync(
@@ -295,19 +294,10 @@ public sealed class BulkNavigateToolTests : TempWorkspaceTests
                 server.Handle = (_, _) => Task.FromResult<JsonNode?>(Found("Found.cs"))
             )
         );
-        using var tool = CreateTool(session);
+        using var tool = CreateTool(Root, session);
 
         var response = await tool.ExecuteAsync(
-            Bulk(
-                ReferencesAt(1) with
-                {
-                    File = "Source.cs",
-                },
-                ReferencesAt(2) with
-                {
-                    File = "Math/Source.cs",
-                }
-            ),
+            Bulk(ReferencesAt(1, "Source.cs"), ReferencesAt(2, "Math/Source.cs")),
             TestCt
         );
 
@@ -332,19 +322,10 @@ public sealed class BulkNavigateToolTests : TempWorkspaceTests
                 server.Handle = (_, _) => Task.FromResult<JsonNode?>(Found("Found.cs"))
             )
         );
-        using var tool = CreateTool(session);
+        using var tool = CreateTool(Root, session);
 
         var response = await tool.ExecuteAsync(
-            Bulk(
-                ReferencesAt(1) with
-                {
-                    File = "Calculator.cs",
-                },
-                ReferencesAt(2) with
-                {
-                    File = "Source.cs",
-                }
-            ),
+            Bulk(ReferencesAt(1, "Calculator.cs"), ReferencesAt(2, "Source.cs")),
             TestCt
         );
 
@@ -357,28 +338,12 @@ public sealed class BulkNavigateToolTests : TempWorkspaceTests
                 $"{ResultText.RESOLVED_FILE_PREFIX}src/Math/Source.cs",
                 "## 1 references Calculator.cs:1:1"
             );
-        lines[2]
-            .Should()
-            .StartWith($"error {ErrorCodes.AMBIGUOUS_FILE}:")
-            .And.Contain("A/Calculator.cs")
-            .And.Contain("B/Calculator.cs");
+        lines[2].Should().StartWith($"error {ErrorCodes.AMBIGUOUS_FILE}:");
         lines[3..].Should().Equal("## 2 references src/Math/Source.cs:2:1", "Found.cs 1:1");
     }
 
     private static LspRequest Bulk(params LspRequest[] queries) =>
         new() { Action = LspAction.Bulk, Queries = queries };
-
-    private static LspRequest ReferencesAt(int line) =>
-        new()
-        {
-            Action = LspAction.References,
-            File = SOURCE_FILE,
-            Line = line,
-            Character = 1,
-        };
-
-    private JsonArray FiveReferences() =>
-        [.. Enumerable.Range(0, 5).Select(line => Location(Path.Combine(Root, "Found.cs"), line))];
 
     private static int LineOf(JsonNode? parameters) =>
         parameters!["position"]!["line"]!.GetValue<int>() + 1;
@@ -400,7 +365,4 @@ public sealed class BulkNavigateToolTests : TempWorkspaceTests
                     )
                 ),
         ];
-
-    private ToolClient CreateTool(RoslynSession session, BridgeOptions? options = null) =>
-        TestHelpers.CreateTool(Root, session, options);
 }

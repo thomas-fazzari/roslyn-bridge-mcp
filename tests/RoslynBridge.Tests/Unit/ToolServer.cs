@@ -35,6 +35,8 @@ internal sealed class ToolServer : IAsyncDisposable
 
     public McpClient Client { get; }
 
+    public WorkspacePool Pool => _services.GetRequiredService<WorkspacePool>();
+
     public static Task<ToolServer> StartAsync(
         string root,
         RoslynSession session,

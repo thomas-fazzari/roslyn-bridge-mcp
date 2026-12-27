@@ -82,6 +82,34 @@ internal static class TestHelpers
     public static LspRequest SymbolQuery() =>
         new() { Action = LspAction.Symbols, Query = "Greeter" };
 
+    public static LspRequest ReferencesAt(int line, string file = "Source.cs") =>
+        new()
+        {
+            Action = LspAction.References,
+            File = file,
+            Line = line,
+            Character = 1,
+        };
+
+    public static JsonArray FiveReferences(string root) =>
+        [
+            .. Enumerable
+                .Range(0, 5)
+                .Select(line => LspLocationJson.Location(Path.Combine(root, "Found.cs"), line)),
+        ];
+
+    public static string ServerExecutable => Executable(RoslynLocator.SERVER_NAME);
+
+    public static string Executable(string name) =>
+        OperatingSystem.IsWindows() ? $"{name}.exe" : name;
+
+    public static string CreateEmptyFile(string path)
+    {
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        File.WriteAllText(path, string.Empty);
+        return path;
+    }
+
     public static string ResponseText(CallToolResult response)
     {
         response.StructuredContent.Should().BeNull();
@@ -159,11 +187,7 @@ internal static class TestHelpers
     ) =>
         new()
         {
-            ["range"] = new JsonObject
-            {
-                ["start"] = new JsonObject { ["line"] = startLine, ["character"] = startCharacter },
-                ["end"] = new JsonObject { ["line"] = endLine, ["character"] = endCharacter },
-            },
+            ["range"] = LspLocationJson.Range(startLine, startCharacter, endLine, endCharacter),
             ["newText"] = text,
         };
 }

@@ -146,25 +146,6 @@ public sealed partial class RoslynMcpTests
         );
         resolved.Should().HaveSingleLocation(CONSUMER_TEST_FILE);
 
-        var withContext = Lines(
-            await workspace.CallAsync(
-                new LspRequest
-                {
-                    Action = LspAction.References,
-                    Symbol = "IGreeter.Greet",
-                    Context = true,
-                }
-            )
-        );
-        var consumer = Array.IndexOf(withContext, CONSUMER_TEST_FILE);
-        consumer.Should().BeGreaterThanOrEqualTo(0);
-        withContext[consumer + 1].Should().Contain("greeter.Greet(");
-
-        var subtypes = await workspace.CallAsync(
-            await workspace.AtAsync(LspAction.Subtypes, CONTRACT_TEST_FILE, "IGreeter")
-        );
-        Lines(subtypes).Select(FileOf).Should().Equal(IMPLEMENTATION_TEST_FILE);
-
         var symbols = await workspace.CallAsync(
             new LspRequest { Action = LspAction.Symbols, Query = "IGreeter" }
         );

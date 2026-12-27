@@ -142,21 +142,10 @@ public sealed class WorkspacePathsTests : TempWorkspaceTests
             "class Source {}"
         );
         var link = Path.Combine(Root, linkDirectory ? "Linked" : "Linked.cs");
-        try
-        {
-            if (linkDirectory)
-            {
-                Directory.CreateSymbolicLink(link, Path.GetDirectoryName(target)!);
-            }
-            else
-            {
-                File.CreateSymbolicLink(link, target);
-            }
-        }
-        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
-        {
-            Assert.Skip("Creating a symbolic link needs privileges on this platform.");
-        }
+        if (linkDirectory)
+            CreateDirectoryLink(link, Path.GetDirectoryName(target)!);
+        else
+            CreateFileLink(link, target);
 
         var paths = new WorkspacePaths(Root);
         var linked = linkDirectory ? Path.Combine("Linked", "Source.cs") : "Linked.cs";

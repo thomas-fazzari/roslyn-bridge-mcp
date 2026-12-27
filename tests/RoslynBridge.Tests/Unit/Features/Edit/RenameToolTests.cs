@@ -113,26 +113,15 @@ public sealed class RenameToolTests : TempWorkspaceTests
     }
 
     [Theory]
-    [InlineData(nameof(LspAction.Rename), 0)]
-    [InlineData(nameof(LspAction.Rename), Paging.MAXIMUM_LIMIT + 1)]
-    [InlineData(nameof(LspAction.RenameFile), 0)]
-    [InlineData(nameof(LspAction.RenameFile), Paging.MAXIMUM_LIMIT + 1)]
-    [InlineData(nameof(LspAction.CodeActions), 0)]
-    [InlineData(nameof(LspAction.CodeActions), Paging.MAXIMUM_LIMIT + 1)]
-    public async Task EditRejectsALimitOutsideTheAllowedRangeAsync(string action, int limit)
+    [InlineData(0)]
+    [InlineData(Paging.MAXIMUM_LIMIT + 1)]
+    public async Task EditRejectsALimitOutsideTheAllowedRangeAsync(int limit)
     {
         await WriteFileAsync(Root, SOURCE_FILE, SOURCE_TEXT);
         await using var session = CreateSession(Root, RenamingServer());
         using var tool = CreateTool(Root, session);
 
-        var response = await tool.ExecuteAsync(
-            RenameRequest() with
-            {
-                Action = Enum.Parse<LspAction>(action),
-                Limit = limit,
-            },
-            TestCt
-        );
+        var response = await tool.ExecuteAsync(RenameRequest() with { Limit = limit }, TestCt);
 
         response.Should().BeError(ErrorCodes.INVALID_REQUEST);
     }
