@@ -339,8 +339,9 @@ callers and callees include the calls that the compiler inserts without call
 syntax. Their call site is the first token of the construct: foreach, await
 (also for await foreach and await using), using, the operator, the type or
 opening parenthesis of a positional pattern, the keyword of a query clause (the
-first token of a second ordering), the first token of the condition for operator
-true or false, $" of an interpolated string, or ^ or .. of an index or range.
+first token of a second ordering), the first token of a condition or && / ||
+for operator true or false, $" of an interpolated string, [ of a list pattern,
+or ^, .. or the index argument of an index or range.
 The inserted calls are:
 - the Dispose of a foreach, the DisposeAsync of an await using, and every member
   an await foreach calls
@@ -348,15 +349,19 @@ The inserted calls are:
 - the Deconstruct of a positional pattern
 - the methods of a query expression, such as Select or Where
 - the constructor and Append methods of an interpolated string handler
-- the Length, Count, indexer or Slice behind ^ and .., and operator true or
-  false in an if, while, do, for or ?: condition
+- the Length, Count, indexer or Slice of an index, range or list pattern
+  (including Index and Range variables, a?[^1] and object initializers)
+- operator true or false in an if, while, do, for, ?: or when condition, and
+  in && or ||
 - the instance operators of C# 14, such as += or ++
-callers leaves out calls of a user-defined implicit conversion, calls that use
-an Index or Range variable instead of ^ or .. in the code, list patterns, a?[^1]
-and s[1..] on a string. callers of a member that every await calls, such as
+callers leaves out calls of a user-defined implicit conversion and s[1..] on a
+string. callers of a member that every await calls, such as
 TaskAwaiter.GetResult, binds every await in the workspace. callees lists the
 members declared in the workspace that the code calls, with its operators,
-conversions, foreach, await and using.
+conversions, foreach, await and using. When a member's body is in another file, such as the implementing part of a
+partial member or when starting from a call site, callees starts with "call
+sites in <file>". When a source generator supplies the body, callees lists the
+members without call-site positions.
 When the Roslyn extension gives no answer, callers and callees use Roslyn's
 call hierarchy. It misses the calls that the compiler inserts, and callers also
 misses the calls through base or interface members. For a method,
@@ -473,7 +478,7 @@ Each position then gets its own indented line:
 src/Foo.cs
   42:17 var sum = calculator.Add(1, 2);
 For callers and callees, the lines are the call sites. Callee call sites are in
-the file of the requested method. context uses more tokens, so request it only
+the file of the method's body. context uses more tokens, so request it only
 when needed.
 
 source returns a header per declaration, then its text:

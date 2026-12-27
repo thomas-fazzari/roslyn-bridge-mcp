@@ -53,15 +53,15 @@ When the Roslyn extension gives no answer, a last line says that compiler-insert
 
 ## Options
 
-| Option or case                 | Behavior                                                                                                                                                                               |
-| ------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `context`                      | Shows each position on its own line with its trimmed source line. For `callers`, call sites are in the caller's file. For `callees`, they are in the file of the requested method.     |
-| `callees`                      | Lists calls only, with the compiler-inserted ones, and counts the property, field and constant accesses and the methods outside the workspace it leaves out.                           |
-| Position on a usage            | `callers`, `callees`, `supertypes`, `subtypes` and `impact` start from the declaration the usage refers to.                                                                            |
-| `file` and `line` alone        | `source` and `members` use the innermost declaration around that line.                                                                                                                 |
-| `impact` not fitting           | The largest sections are named with their sizes on a final `omitted to fit:` line. Request those alone.                                                                                |
-| `bulk_navigate`                | Runs its queries concurrently. Each takes the `action`, `symbol`, `file`, `line`, `character` and `inherited` of `navigate`, and `context`, `limit` and `offset` apply to every query. |
-| A failed `bulk_navigate` query | Shows its error line in its own section, and the others still run. If the call times out, finished sections stay and the rest report `timeout`.                                        |
+| Option or case                 | Behavior                                                                                                                                                                                                                        |
+| ------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `context`                      | Shows each position on its own line with its trimmed source line. For `callers`, call sites are in the caller's file. For `callees`, they are in the file of the method's body.                                                 |
+| `callees`                      | Lists calls only, with the compiler-inserted ones, and counts the property, field and constant accesses and the methods outside the workspace it leaves out. When the body is in another file, a `call sites in` line names it. |
+| Position on a usage            | `callers`, `callees`, `supertypes`, `subtypes` and `impact` start from the declaration the usage refers to.                                                                                                                     |
+| `file` and `line` alone        | `source` and `members` use the innermost declaration around that line.                                                                                                                                                          |
+| `impact` not fitting           | The largest sections are named with their sizes on a final `omitted to fit:` line. Request those alone.                                                                                                                         |
+| `bulk_navigate`                | Runs its queries concurrently. Each takes the `action`, `symbol`, `file`, `line`, `character` and `inherited` of `navigate`, and `context`, `limit` and `offset` apply to every query.                                          |
+| A failed `bulk_navigate` query | Shows its error line in its own section, and the others still run. If the call times out, finished sections stay and the rest report `timeout`.                                                                                 |
 
 ## Inactive and generated code
 

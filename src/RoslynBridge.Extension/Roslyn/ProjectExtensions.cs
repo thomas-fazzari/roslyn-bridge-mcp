@@ -51,6 +51,21 @@ internal static class ProjectExtensions
         }
 
         /// <summary>
+        /// The C# projects that can see any of <paramref name="members"/>.
+        /// </summary>
+        public IEnumerable<Project> ProjectsThatSee(
+            IEnumerable<ISymbol> members,
+            CancellationToken cancellationToken,
+            bool includeExternal = true
+        ) =>
+            members
+                .Select(member => solution.GetProject(member.ContainingAssembly, cancellationToken))
+                .Where(project => includeExternal || project is not null)
+                .DistinctBy(project => project?.Id)
+                .SelectMany(solution.ProjectsThatSee)
+                .DistinctBy(project => project.Id);
+
+        /// <summary>
         /// The projects that Roslyn makes of one project file, one per target framework.
         /// </summary>
         public IEnumerable<Project> FrameworksOf(Project project) =>

@@ -40,7 +40,7 @@ internal enum ImplicitScan
     AwaitUsing = 1 << 3,
 
     /// <summary>
-    /// Operator true or false, applied to a condition.
+    /// Operator true or false, applied to a condition or a short-circuit operator.
     /// </summary>
     Condition = 1 << 4,
 
@@ -65,7 +65,7 @@ internal enum ImplicitScan
     InterpolatedString = 1 << 8,
 
     /// <summary>
-    /// The Length, Count, indexer or Slice behind ^ and ..
+    /// The Length, Count, indexer or Slice of an index, range or list pattern.
     /// </summary>
     ImplicitIndex = 1 << 9,
 }
@@ -109,7 +109,7 @@ internal static class ImplicitScans
         (ImplicitScan.PositionalPattern, []),
         (ImplicitScan.Query, ["from"]),
         (ImplicitScan.InterpolatedString, ["$"]),
-        (ImplicitScan.ImplicitIndex, ["^", ".."]),
+        (ImplicitScan.ImplicitIndex, ["["]),
     ];
 
     private static readonly ConcurrentDictionary<ImplicitScan, SearchValues<string>?> _searches =
@@ -138,9 +138,14 @@ internal static class ImplicitScans
                     IMethodSymbol { MethodKind: MethodKind.UserDefinedOperator, IsStatic: false },
                     _
                 ) => ImplicitScan.CompoundOperator,
-                (IMethodSymbol, WellKnownMemberNames.DisposeMethodName) when type.IsEnumerator =>
-                    ImplicitScan.ForEach,
-                (IMethodSymbol, WellKnownMemberNames.DisposeAsyncMethodName) => type.IsEnumerator
+                (
+                    IMethodSymbol { IsStatic: false, Parameters.IsEmpty: true },
+                    WellKnownMemberNames.DisposeMethodName
+                ) when type.CanBeEnumerator => ImplicitScan.ForEach,
+                (
+                    IMethodSymbol { IsStatic: false, Parameters.IsEmpty: true },
+                    WellKnownMemberNames.DisposeAsyncMethodName
+                ) => type.CanBeEnumerator
                     ? ImplicitScan.AwaitForEach | ImplicitScan.AwaitUsing
                     : ImplicitScan.AwaitUsing,
                 (
@@ -149,7 +154,7 @@ internal static class ImplicitScans
                         or WellKnownMemberNames.MoveNextAsyncMethodName
                 ) => ImplicitScan.AwaitForEach,
                 (IPropertySymbol, WellKnownMemberNames.CurrentPropertyName)
-                    when type.IsEnumerator => ImplicitScan.AwaitForEach,
+                    when type.CanBeEnumerator => ImplicitScan.AwaitForEach,
                 (IMethodSymbol, WellKnownMemberNames.GetResult)
                 or (IPropertySymbol, WellKnownMemberNames.IsCompleted) when type.IsAwaiter =>
                     ImplicitScan.Await | ImplicitScan.AwaitForEach,
@@ -194,7 +199,16 @@ internal static class ImplicitScans
                 or WhileStatementSyntax
                 or DoStatementSyntax
                 or ForStatementSyntax
-                or ConditionalExpressionSyntax => scans.HasFlag(ImplicitScan.Condition),
+                or ConditionalExpressionSyntax
+                or CatchClauseSyntax { Filter: not null }
+                or CasePatternSwitchLabelSyntax { WhenClause: not null }
+                or SwitchExpressionArmSyntax { WhenClause: not null } => scans.HasFlag(
+                    ImplicitScan.Condition
+                ),
+                BinaryExpressionSyntax => scans.HasFlag(ImplicitScan.Condition)
+                    && node.Kind()
+                        is SyntaxKind.LogicalAndExpression
+                            or SyntaxKind.LogicalOrExpression,
                 AssignmentExpressionSyntax assignment => scans.HasFlag(
                     ImplicitScan.CompoundOperator
                 ) && !assignment.IsKind(SyntaxKind.SimpleAssignmentExpression),
@@ -213,11 +227,10 @@ internal static class ImplicitScans
                 InterpolatedStringExpressionSyntax => scans.HasFlag(
                     ImplicitScan.InterpolatedString
                 ),
-                ElementAccessExpressionSyntax access => scans.HasFlag(ImplicitScan.ImplicitIndex)
-                    && access.ArgumentList.Arguments.Any(argument =>
-                        argument.Expression.IsKind(SyntaxKind.IndexExpression)
-                        || argument.Expression.IsKind(SyntaxKind.RangeExpression)
-                    ),
+                ElementAccessExpressionSyntax { ArgumentList.Arguments.Count: 1 }
+                or ElementBindingExpressionSyntax { ArgumentList.Arguments.Count: 1 }
+                or ImplicitElementAccessSyntax { ArgumentList.Arguments.Count: 1 }
+                or ListPatternSyntax => scans.HasFlag(ImplicitScan.ImplicitIndex),
                 _ => false,
             };
     }
@@ -232,38 +245,47 @@ internal static class ImplicitScans
                 )
                 is true;
 
-        // A Current property with MoveNext, or an IEnumerator
-        private bool IsEnumerator =>
+        // An unsealed type can have an enumerator subtype, and a sealed one can inherit Current or MoveNext
+        private bool CanBeEnumerator => type is not null && (!type.IsSealed || type.IsEnumerator);
+
+        // A Current property with MoveNext, or an IEnumerator, on the type or its bases
+        public bool IsEnumerator =>
             type is not null
             && (
                 (
-                    type.GetMembers(WellKnownMemberNames.CurrentPropertyName).Any()
-                    && type.GetMembers()
-                        .Any(member =>
-                            member
-                                is IMethodSymbol
-                                {
-                                    Name: WellKnownMemberNames.MoveNextMethodName
-                                        or WellKnownMemberNames.MoveNextAsyncMethodName,
-                                }
-                        )
+                    type.HasMember(WellKnownMemberNames.CurrentPropertyName)
+                    && (
+                        type.HasMethod(WellKnownMemberNames.MoveNextMethodName)
+                        || type.HasMethod(WellKnownMemberNames.MoveNextAsyncMethodName)
+                    )
                 )
                 || type.AllInterfaces.Prepend(type)
                     .Any(contract => contract.Name is "IEnumerator" or "IAsyncEnumerator")
             );
 
-        // An IsCompleted property with GetResult, or an INotifyCompletion
+        // An IsCompleted property with GetResult, or an INotifyCompletion, on the type or its bases
         private bool IsAwaiter =>
             type is not null
             && (
                 (
-                    type.GetMembers(WellKnownMemberNames.IsCompleted).Any()
-                    && type.GetMembers(WellKnownMemberNames.GetResult).Any()
+                    type.HasMember(WellKnownMemberNames.IsCompleted)
+                    && type.HasMember(WellKnownMemberNames.GetResult)
                 )
-                || type.AllInterfaces.Any(contract =>
-                    contract.Name is "INotifyCompletion" or "ICriticalNotifyCompletion"
-                )
+                || type.AllInterfaces.Prepend(type)
+                    .Any(contract =>
+                        contract.Name is "INotifyCompletion" or "ICriticalNotifyCompletion"
+                    )
             );
+
+        private bool HasMember(string name) =>
+            type?.Supertypes.Prepend(type).Any(candidate => candidate.GetMembers(name).Any())
+                is true;
+
+        private bool HasMethod(string name) =>
+            type
+                ?.Supertypes.Prepend(type)
+                .Any(candidate => candidate.GetMembers(name).OfType<IMethodSymbol>().Any())
+                is true;
     }
 
     // Null when a selected scan has no marker

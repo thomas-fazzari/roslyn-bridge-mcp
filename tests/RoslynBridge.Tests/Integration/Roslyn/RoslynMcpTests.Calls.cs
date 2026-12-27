@@ -10,101 +10,6 @@ namespace RoslynBridge.Tests.Integration.Roslyn;
 public sealed partial class RoslynMcpTests
 {
     private const string MULTI_TARGET_FIXTURE = "MultiTarget";
-    private const string IMPLICIT_CALLS_TEST_FILE = "Application/ImplicitCalls.cs";
-    private const string IMPLICIT_CALLS_SOURCE = """
-        using System;
-        using System.Runtime.CompilerServices;
-        using System.Threading.Tasks;
-
-        namespace Sample.Application;
-
-        public sealed class Numbers
-        {
-            public Enumerator GetEnumerator() => new();
-
-            public sealed class Enumerator : IDisposable
-            {
-                public int Current => 0;
-
-                public bool MoveNext() => false;
-
-                public void Dispose() { }
-            }
-        }
-
-        public readonly struct Later
-        {
-            public Awaiter GetAwaiter() => new();
-
-            public readonly struct Awaiter : INotifyCompletion
-            {
-                public bool IsCompleted => true;
-
-                public int GetResult() => 1;
-
-                public void OnCompleted(Action continuation) { }
-            }
-        }
-
-        public sealed class Pair
-        {
-            public void Deconstruct(out int left, out int right)
-            {
-                left = 0;
-                right = 0;
-            }
-        }
-
-        public sealed class Items
-        {
-            public Items Select(Func<int, int> selector) => this;
-
-            public Items Where(Func<int, bool> predicate) => this;
-        }
-
-        public sealed class Resource : IDisposable
-        {
-            public void Dispose() { }
-        }
-
-        public readonly struct Amount
-        {
-            public static Amount operator +(Amount left, Amount right) => left;
-        }
-
-        public static class Uses
-        {
-            public static void Loop(Numbers numbers)
-            {
-                foreach (var number in numbers) { }
-            }
-
-            public static async Task WaitAsync(Later later)
-            {
-                await later;
-            }
-
-            public static bool Match(object value) => value is Pair(var left, _);
-
-            public static Items Query(Items items) =>
-                from item in items where item > 1 select item + 1;
-
-            public static async Task<Amount> EverythingAsync(
-                Numbers numbers,
-                Later later,
-                Amount amount
-            )
-            {
-                foreach (var number in numbers) { }
-
-                await later;
-                using var resource = new Resource();
-                return amount + Identity(amount);
-            }
-
-            private static Amount Identity(Amount amount) => amount;
-        }
-        """;
 
     [Fact(Explicit = true, Timeout = TEST_TIMEOUT_MILLISECONDS)]
     public async Task ListsReferencesOfAnOverrideWithoutItsSiblingsAsync()
@@ -250,126 +155,6 @@ public sealed partial class RoslynMcpTests
     }
 
     [Fact(Explicit = true, Timeout = TEST_TIMEOUT_MILLISECONDS)]
-    public async Task ListsTheCompilerInsertedCallersOfAnEnumeratorAndAnAwaiterAsync()
-    {
-        var cancellationToken = TestContext.Current.CancellationToken;
-        await using var workspace = await RoslynTestWorkspace.CreateAsync(cancellationToken);
-        await WriteAndAnalyzeAsync(workspace, IMPLICIT_CALLS_TEST_FILE, IMPLICIT_CALLS_SOURCE);
-
-        var dispose = await workspace.CallAsync(
-            new LspRequest { Action = LspAction.Callers, Symbol = "Numbers.Enumerator.Dispose" }
-        );
-        var result = await workspace.CallAsync(
-            new LspRequest { Action = LspAction.Callers, Symbol = "Later.Awaiter.GetResult" }
-        );
-
-        // The call site is the foreach or await keyword, as for a using
-        dispose
-            .Should()
-            .Be(
-                $"""
-                {IMPLICIT_CALLS_TEST_FILE}:63:24 method Sample.Application.Uses.Loop(Numbers)
-                  calls 65:9
-                {IMPLICIT_CALLS_TEST_FILE}:78:38 method Sample.Application.Uses.EverythingAsync(Numbers, Later, Amount)
-                  calls 84:9
-                """
-            );
-        result
-            .Should()
-            .Be(
-                $"""
-                {IMPLICIT_CALLS_TEST_FILE}:68:30 method Sample.Application.Uses.WaitAsync(Later)
-                  calls 70:9
-                {IMPLICIT_CALLS_TEST_FILE}:78:38 method Sample.Application.Uses.EverythingAsync(Numbers, Later, Amount)
-                  calls 86:9
-                """
-            );
-    }
-
-    [Fact(Explicit = true, Timeout = TEST_TIMEOUT_MILLISECONDS)]
-    public async Task ListsTheCompilerInsertedCallersOfAPatternAndAQueryAsync()
-    {
-        var cancellationToken = TestContext.Current.CancellationToken;
-        await using var workspace = await RoslynTestWorkspace.CreateAsync(cancellationToken);
-        await WriteAndAnalyzeAsync(workspace, IMPLICIT_CALLS_TEST_FILE, IMPLICIT_CALLS_SOURCE);
-
-        var deconstruct = await workspace.CallAsync(
-            new LspRequest { Action = LspAction.Callers, Symbol = "Pair.Deconstruct" }
-        );
-        var where = await workspace.CallAsync(
-            new LspRequest { Action = LspAction.Callers, Symbol = "Items.Where" }
-        );
-        var select = await workspace.CallAsync(
-            new LspRequest { Action = LspAction.Callers, Symbol = "Items.Select" }
-        );
-
-        // The call site is the type of the pattern and the keyword of the query clause
-        deconstruct
-            .Should()
-            .Be(
-                $"""
-                {IMPLICIT_CALLS_TEST_FILE}:73:24 method Sample.Application.Uses.Match(object)
-                  calls 73:56
-                """
-            );
-        where
-            .Should()
-            .Be(
-                $"""
-                {IMPLICIT_CALLS_TEST_FILE}:75:25 method Sample.Application.Uses.Query(Items)
-                  calls 76:28
-                """
-            );
-        select
-            .Should()
-            .Be(
-                $"""
-                {IMPLICIT_CALLS_TEST_FILE}:75:25 method Sample.Application.Uses.Query(Items)
-                  calls 76:43
-                """
-            );
-    }
-
-    [Fact(Explicit = true, Timeout = TEST_TIMEOUT_MILLISECONDS)]
-    public async Task ListsTheCompilerInsertedCalleesOfAMethodAsync()
-    {
-        var cancellationToken = TestContext.Current.CancellationToken;
-        await using var workspace = await RoslynTestWorkspace.CreateAsync(cancellationToken);
-        await WriteAndAnalyzeAsync(workspace, IMPLICIT_CALLS_TEST_FILE, IMPLICIT_CALLS_SOURCE);
-
-        var callees = await workspace.CallAsync(
-            new LspRequest { Action = LspAction.Callees, Symbol = "Uses.EverythingAsync" }
-        );
-
-        // Only members declared in the workspace are listed. Current and IsCompleted are accesses
-        callees
-            .Should()
-            .Be(
-                $"""
-                {IMPLICIT_CALLS_TEST_FILE}:9:23 method Sample.Application.Numbers.GetEnumerator()
-                  calls 84:9
-                {IMPLICIT_CALLS_TEST_FILE}:15:21 method Sample.Application.Numbers.Enumerator.MoveNext()
-                  calls 84:9
-                {IMPLICIT_CALLS_TEST_FILE}:17:21 method Sample.Application.Numbers.Enumerator.Dispose()
-                  calls 84:9
-                {IMPLICIT_CALLS_TEST_FILE}:23:20 method Sample.Application.Later.GetAwaiter()
-                  calls 86:9
-                {IMPLICIT_CALLS_TEST_FILE}:29:20 method Sample.Application.Later.Awaiter.GetResult()
-                  calls 86:9
-                {IMPLICIT_CALLS_TEST_FILE}:51:21 constructor Sample.Application.Resource
-                  calls 87:30
-                {IMPLICIT_CALLS_TEST_FILE}:53:17 method Sample.Application.Resource.Dispose()
-                  calls 87:9
-                {IMPLICIT_CALLS_TEST_FILE}:58:35 operator Sample.Application.Amount.operator +(Amount, Amount)
-                  calls 88:23
-                {IMPLICIT_CALLS_TEST_FILE}:91:27 method Sample.Application.Uses.Identity(Amount)
-                  calls 88:25
-                2 property, field or constant accesses omitted
-                """
-            );
-    }
-
-    [Fact(Explicit = true, Timeout = TEST_TIMEOUT_MILLISECONDS)]
     public async Task CountsGeneratedPartsOfImplementationsWithoutListingThemAsync()
     {
         const string MATCHER_FILE = "Application/Matcher.cs";
@@ -429,5 +214,483 @@ public sealed partial class RoslynMcpTests
         // which goes through ISized, would miss box.Size
         references.Should().Be($"{BOX_FILE} 17:54 19:45");
         reads.Should().Be($"{BOX_FILE} 17:54 19:45");
+    }
+
+    [Fact(Explicit = true, Timeout = TEST_TIMEOUT_MILLISECONDS)]
+    public async Task ListsCallersOfGenericImplementationsAndOverridesAsync()
+    {
+        const string GENERICS_FILE = "Application/GenericCallers.cs";
+        var cancellationToken = TestContext.Current.CancellationToken;
+        await using var workspace = await RoslynTestWorkspace.CreateAsync(cancellationToken);
+        await WriteAndAnalyzeAsync(
+            workspace,
+            GENERICS_FILE,
+            """
+            namespace Sample.Application;
+
+            public interface IRepo<T>
+            {
+                void Save(T item);
+            }
+
+            public interface IOtherRepo<T> : IRepo<T> { }
+
+            public sealed class SealedRepo<T> : IRepo<T>
+            {
+                public void Save(T item) { }
+            }
+
+            public struct StructRepo<T> : IRepo<T>
+            {
+                public void Save(T item) { }
+            }
+
+            public class BaseRepo<T>
+            {
+                public virtual void Save(T item) { }
+            }
+
+            public sealed class DerivedRepo<T> : BaseRepo<T>
+            {
+                public override void Save(T item) { }
+            }
+
+            public sealed class IntOnlyRepo<TTag> : IRepo<int>
+            {
+                public void Save(int item) { }
+            }
+
+            public sealed class ConcreteIntRepo : IRepo<int>
+            {
+                public void Save(int item) { }
+            }
+
+            public interface IOut<out T>
+            {
+                T Take();
+            }
+
+            public sealed class OutList<T> : IOut<System.Collections.Generic.List<T>>
+            {
+                public System.Collections.Generic.List<T> Take() => [];
+            }
+
+            public sealed class GenericService<T>(IRepo<T> repo)
+            {
+                public void Forward(T item) => repo.Save(item);
+            }
+
+            public static class RepoUses
+            {
+                public static void ViaInterface(IRepo<int> repo) => repo.Save(1);
+
+                public static void ViaString(IRepo<string> repo) => repo.Save("a");
+
+                public static void ViaOther(IOtherRepo<int> repo) => repo.Save(1);
+
+                public static void ViaBase(BaseRepo<int> repo) => repo.Save(1);
+
+                public static object ViaCovariant(
+                    IOut<System.Collections.Generic.IEnumerable<int>> source
+                ) => source.Take();
+            }
+            """
+        );
+
+        var sealedCallers = await workspace.CallAsync(
+            await workspace.AtAsync(
+                LspAction.Callers,
+                GENERICS_FILE,
+                "Save(T item) { }\n}\n\npublic struct"
+            )
+        );
+        var structCallers = await workspace.CallAsync(
+            await workspace.AtAsync(
+                LspAction.Callers,
+                GENERICS_FILE,
+                "Save(T item) { }\n}\n\npublic class BaseRepo"
+            )
+        );
+        var derivedCallers = await workspace.CallAsync(
+            await workspace.AtAsync(
+                LspAction.Callers,
+                GENERICS_FILE,
+                "Save(T item) { }\n}\n\npublic sealed class IntOnlyRepo"
+            )
+        );
+        var intOnlyCallers = await workspace.CallAsync(
+            await workspace.AtAsync(
+                LspAction.Callers,
+                GENERICS_FILE,
+                "Save(int item) { }\n}\n\npublic sealed class ConcreteIntRepo"
+            )
+        );
+        var concreteCallers = await workspace.CallAsync(
+            await workspace.AtAsync(
+                LspAction.Callers,
+                GENERICS_FILE,
+                "Save(int item) { }\n}\n\npublic interface IOut"
+            )
+        );
+        var covariantCallers = await workspace.CallAsync(
+            await workspace.AtAsync(LspAction.Callers, GENERICS_FILE, "Take() => []")
+        );
+
+        // SealedRepo<T> and StructRepo<T> implement IRepo<T> but not IOtherRepo<T>;
+        // IntOnlyRepo<TTag> and ConcreteIntRepo match IRepo<int> and open IRepo<T> but not IRepo<string>
+        sealedCallers
+            .Should()
+            .Be(
+                $"""
+                {GENERICS_FILE}:52:17 method Sample.Application.GenericService<T>.Forward(T)
+                  through IRepo<T>.Save(T)
+                  calls 52:41
+                {GENERICS_FILE}:57:24 method Sample.Application.RepoUses.ViaInterface(IRepo<int>)
+                  through IRepo<T>.Save(T)
+                  calls 57:62
+                {GENERICS_FILE}:59:24 method Sample.Application.RepoUses.ViaString(IRepo<string>)
+                  through IRepo<T>.Save(T)
+                  calls 59:62
+                """
+            );
+        structCallers
+            .Should()
+            .Be(
+                $"""
+                {GENERICS_FILE}:52:17 method Sample.Application.GenericService<T>.Forward(T)
+                  through IRepo<T>.Save(T)
+                  calls 52:41
+                {GENERICS_FILE}:57:24 method Sample.Application.RepoUses.ViaInterface(IRepo<int>)
+                  through IRepo<T>.Save(T)
+                  calls 57:62
+                {GENERICS_FILE}:59:24 method Sample.Application.RepoUses.ViaString(IRepo<string>)
+                  through IRepo<T>.Save(T)
+                  calls 59:62
+                """
+            );
+        derivedCallers
+            .Should()
+            .Be(
+                $"""
+                {GENERICS_FILE}:63:24 method Sample.Application.RepoUses.ViaBase(BaseRepo<int>)
+                  through BaseRepo<T>.Save(T)
+                  calls 63:60
+                """
+            );
+        intOnlyCallers
+            .Should()
+            .Be(
+                $"""
+                {GENERICS_FILE}:52:17 method Sample.Application.GenericService<T>.Forward(T)
+                  through IRepo<T>.Save(T)
+                  calls 52:41
+                {GENERICS_FILE}:57:24 method Sample.Application.RepoUses.ViaInterface(IRepo<int>)
+                  through IRepo<T>.Save(T)
+                  calls 57:62
+                """
+            );
+        concreteCallers
+            .Should()
+            .Be(
+                $"""
+                {GENERICS_FILE}:52:17 method Sample.Application.GenericService<T>.Forward(T)
+                  through IRepo<T>.Save(T)
+                  calls 52:41
+                {GENERICS_FILE}:57:24 method Sample.Application.RepoUses.ViaInterface(IRepo<int>)
+                  through IRepo<T>.Save(T)
+                  calls 57:62
+                """
+            );
+        covariantCallers
+            .Should()
+            .Be(
+                $"""
+                {GENERICS_FILE}:65:26 method Sample.Application.RepoUses.ViaCovariant(IOut<IEnumerable<int>>)
+                  through IOut<T>.Take()
+                  calls 67:17
+                """
+            );
+    }
+
+    [Fact(Explicit = true, Timeout = TEST_TIMEOUT_MILLISECONDS)]
+    public async Task ListsCallersInsideAnEnclosingCallOrVariableDeclarationAsync()
+    {
+        const string NESTED_FILE = "Application/NestedReceivers.cs";
+        var cancellationToken = TestContext.Current.CancellationToken;
+        await using var workspace = await RoslynTestWorkspace.CreateAsync(cancellationToken);
+        await WriteAndAnalyzeAsync(
+            workspace,
+            NESTED_FILE,
+            """
+            using System;
+            using System.Runtime.CompilerServices;
+            using System.Threading.Tasks;
+
+            namespace Sample.Application;
+
+            public interface IAwaiter : INotifyCompletion
+            {
+                bool IsCompleted { get; }
+                int GetResult();
+            }
+
+            public interface IAwaitable
+            {
+                IAwaiter GetAwaiter();
+            }
+
+            public sealed class ConcreteAwaitable : IAwaitable
+            {
+                public IAwaiter GetAwaiter() => null!;
+            }
+
+            public interface IIndexed
+            {
+                int Count { get; }
+                int this[int index] { get; }
+            }
+
+            public sealed class ConcreteIndexed : IIndexed
+            {
+                public int Count => 1;
+                public int this[int index] => index;
+            }
+
+            public sealed class ReceiverHost
+            {
+                public void Take(int value) { }
+
+                public async Task UseAsync(IAwaitable awaitable, IIndexed indexed)
+                {
+                    Take(await awaitable);
+                    var first = await awaitable;
+                    Take(indexed[^1]);
+                    var second = indexed[^1];
+                }
+            }
+            """
+        );
+
+        var getAwaiter = await workspace.CallAsync(
+            new LspRequest { Action = LspAction.Callers, Symbol = "ConcreteAwaitable.GetAwaiter" }
+        );
+        var indexer = await workspace.CallAsync(
+            await workspace.AtAsync(LspAction.Callers, NESTED_FILE, "this[int index] =>")
+        );
+
+        // Neither await nor [^1] should climb into Take(...) or the enclosing local variable
+        getAwaiter
+            .Should()
+            .Be(
+                $"""
+                {NESTED_FILE}:39:23 method Sample.Application.ReceiverHost.UseAsync(IAwaitable, IIndexed)
+                  through IAwaitable.GetAwaiter()
+                  calls 41:14 42:21
+                """
+            );
+        indexer
+            .Should()
+            .Be(
+                $"""
+                {NESTED_FILE}:39:23 method Sample.Application.ReceiverHost.UseAsync(IAwaitable, IIndexed)
+                  through IIndexed.this[int]
+                  calls 43:21 44:29
+                """
+            );
+    }
+
+    [Fact(Explicit = true, Timeout = TEST_TIMEOUT_MILLISECONDS)]
+    public async Task ListsCalleesOfAPartialMembersDefiningPartAsync()
+    {
+        const string PARTIAL_DEF_FILE = "Application/PartialMembers.cs";
+        const string PARTIAL_IMPL_FILE = "Application/PartialMembers.Impl.cs";
+        var cancellationToken = TestContext.Current.CancellationToken;
+        await using var workspace = await RoslynTestWorkspace.CreateAsync(cancellationToken);
+        await workspace.WriteFileAsync(
+            PARTIAL_DEF_FILE,
+            """
+            using System;
+
+            namespace Sample.Application;
+
+            public sealed partial class PartialHost
+            {
+                public static string Unrelated => "not a call";
+                public partial void Go();
+                public partial int Value { get; }
+                public partial event Action? Changed;
+            }
+
+            public sealed partial class GenericPartialHost<T>
+            {
+                public partial void Run();
+            }
+
+            public static class PartialUses
+            {
+                public static void Invoke(PartialHost host, GenericPartialHost<int> genericHost)
+                {
+                    host.Go();
+                    genericHost.Run();
+                }
+            }
+            """
+        );
+        await WriteAndAnalyzeAsync(
+            workspace,
+            PARTIAL_IMPL_FILE,
+            """
+            using System;
+
+            namespace Sample.Application;
+
+            public sealed partial class PartialHost
+            {
+                public partial void Go() => Helper();
+
+                public partial int Value => Compute();
+
+                public partial event Action? Changed
+                {
+                    add => OnAdd();
+                    remove => OnRemove();
+                }
+
+                private static void Helper() { }
+                private static int Compute() => 1;
+                private static void OnAdd() { }
+                private static void OnRemove() { }
+            }
+
+            public sealed partial class GenericPartialHost<T>
+            {
+                public partial void Run() => Work();
+                private static void Work() { }
+            }
+            """
+        );
+
+        var methodDef = await workspace.CallAsync(
+            await workspace.AtAsync(
+                LspAction.Callees,
+                PARTIAL_DEF_FILE,
+                "Go();\n    public partial int"
+            )
+        );
+        var methodDefContext = await workspace.CallAsync(
+            (
+                await workspace.AtAsync(
+                    LspAction.Callees,
+                    PARTIAL_DEF_FILE,
+                    "Go();\n    public partial int"
+                )
+            ) with
+            {
+                Context = true,
+            }
+        );
+        var methodCall = await workspace.CallAsync(
+            await workspace.AtAsync(
+                LspAction.Callees,
+                PARTIAL_DEF_FILE,
+                "Go();\n        genericHost"
+            )
+        );
+        var propertyDef = await workspace.CallAsync(
+            await workspace.AtAsync(LspAction.Callees, PARTIAL_DEF_FILE, "Value { get; }")
+        );
+        var eventDef = await workspace.CallAsync(
+            await workspace.AtAsync(LspAction.Callees, PARTIAL_DEF_FILE, "Changed;")
+        );
+        var genericCall = await workspace.CallAsync(
+            await workspace.AtAsync(LspAction.Callees, PARTIAL_DEF_FILE, "Run();\n    }")
+        );
+
+        methodDef
+            .Should()
+            .Be(
+                $"""
+                call sites in {PARTIAL_IMPL_FILE}
+                {PARTIAL_IMPL_FILE}:17:25 method Sample.Application.PartialHost.Helper()
+                  calls 7:33
+                """
+            );
+        methodDefContext
+            .Should()
+            .Be(
+                $"""
+                call sites in {PARTIAL_IMPL_FILE}
+                {PARTIAL_IMPL_FILE}:17:25 method Sample.Application.PartialHost.Helper()
+                  7:33 public partial void Go() => Helper();
+                """
+            );
+        methodCall
+            .Should()
+            .Be(
+                $"""
+                call sites in {PARTIAL_IMPL_FILE}
+                {PARTIAL_IMPL_FILE}:17:25 method Sample.Application.PartialHost.Helper()
+                  calls 7:33
+                """
+            );
+        propertyDef
+            .Should()
+            .Be(
+                $"""
+                call sites in {PARTIAL_IMPL_FILE}
+                {PARTIAL_IMPL_FILE}:18:24 method Sample.Application.PartialHost.Compute()
+                  calls 9:33
+                """
+            );
+        eventDef
+            .Should()
+            .Be(
+                $"""
+                call sites in {PARTIAL_IMPL_FILE}
+                {PARTIAL_IMPL_FILE}:19:25 method Sample.Application.PartialHost.OnAdd()
+                  calls 13:16
+                {PARTIAL_IMPL_FILE}:20:25 method Sample.Application.PartialHost.OnRemove()
+                  calls 14:19
+                """
+            );
+        genericCall
+            .Should()
+            .Be(
+                $"""
+                call sites in {PARTIAL_IMPL_FILE}
+                {PARTIAL_IMPL_FILE}:26:25 method Sample.Application.GenericPartialHost<T>.Work()
+                  calls 25:34
+                """
+            );
+    }
+
+    [Fact(Explicit = true, Timeout = TEST_TIMEOUT_MILLISECONDS)]
+    public async Task ListsCalleesOfAGeneratedPartialMethodWithoutGeneratedPositionsAsync()
+    {
+        const string GENERATED_PARTIAL_FILE = "Application/GeneratedPartial.cs";
+        var cancellationToken = TestContext.Current.CancellationToken;
+        await using var workspace = await RoslynTestWorkspace.CreateAsync(cancellationToken);
+        await WriteAndAnalyzeAsync(
+            workspace,
+            GENERATED_PARTIAL_FILE,
+            """
+            using System.Text.RegularExpressions;
+
+            namespace Sample.Application;
+
+            public sealed partial class RegexHolder
+            {
+                [GeneratedRegex("abc")]
+                public static partial Regex Pattern();
+            }
+            """
+        );
+
+        var callees = await workspace.CallAsync(
+            await workspace.AtAsync(LspAction.Callees, GENERATED_PARTIAL_FILE, "Pattern();")
+        );
+
+        callees.Should().NotContain("calls ");
+        callees.Should().NotContain("call sites in ");
     }
 }

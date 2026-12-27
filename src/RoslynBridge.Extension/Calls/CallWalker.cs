@@ -10,7 +10,12 @@ namespace RoslynBridge.Extension;
 
 /// <param name="Callee">The member as declared. See <see cref="CallWalker.Normalize"/>.</param>
 /// <param name="Site">The token or syntax node that the call is reported at.</param>
-internal readonly record struct CallSite(ISymbol Callee, Location Site);
+/// <param name="Receiver">The static receiver type of the call, when known.</param>
+internal readonly record struct CallSite(
+    ISymbol Callee,
+    Location Site,
+    ITypeSymbol? Receiver = null
+);
 
 internal enum CallScope
 {
@@ -43,7 +48,21 @@ internal enum CallOrigin
 /// </summary>
 internal sealed class CallWalker(CallScope scope) : OperationWalker
 {
+    // Roslyn keeps the operator true/false of && and || on the internal BinaryOperation class
+    private static readonly PropertyInfo? _binaryUnaryOperator = typeof(IBinaryOperation)
+        .Assembly.GetType("Microsoft.CodeAnalysis.Operations.BinaryOperation")
+        ?.GetProperty("UnaryOperatorMethod", BindingFlags.Public | BindingFlags.Instance);
+
     private readonly List<CallSite> _calls = [];
+
+    /// <summary>
+    /// Throws when Roslyn lacks the internal property needed for short-circuit operators.
+    /// </summary>
+    public static void EnsureSupported()
+    {
+        if (_binaryUnaryOperator is null)
+            throw new MissingMemberException("BinaryOperation", "UnaryOperatorMethod");
+    }
 
     public IReadOnlyList<CallSite> Calls => _calls;
 
@@ -64,6 +83,7 @@ internal sealed class CallWalker(CallScope scope) : OperationWalker
     public override void VisitInvocation(IInvocationOperation operation)
     {
         var syntax = operation.Syntax;
+        var receiver = operation.Instance?.Type;
         switch (syntax)
         {
             case QueryClauseSyntax
@@ -71,13 +91,18 @@ internal sealed class CallWalker(CallScope scope) : OperationWalker
             or OrderingSyntax
             or QueryBodySyntax
             or QueryExpressionSyntax:
-                Add(operation.TargetMethod, QueryToken(syntax), CallOrigin.Implicit);
+                Add(operation.TargetMethod, QueryToken(syntax), CallOrigin.Implicit, receiver);
                 break;
             case InterpolatedStringTextSyntax or InterpolationSyntax:
-                Add(operation.TargetMethod, InterpolatedStringToken(syntax), CallOrigin.Implicit);
+                Add(
+                    operation.TargetMethod,
+                    InterpolatedStringToken(syntax),
+                    CallOrigin.Implicit,
+                    receiver
+                );
                 break;
             default:
-                Add(operation.TargetMethod, syntax, CallOrigin.FoundByRoslyn);
+                Add(operation.TargetMethod, syntax, CallOrigin.FoundByRoslyn, receiver);
                 break;
         }
 
@@ -115,7 +140,9 @@ internal sealed class CallWalker(CallScope scope) : OperationWalker
 
     public override void VisitBinaryOperator(IBinaryOperation operation)
     {
-        Add(operation.OperatorMethod, OperatorToken(operation.Syntax), CallOrigin.FoundByRoslyn);
+        var token = OperatorToken(operation.Syntax);
+        Add(operation.OperatorMethod, token, CallOrigin.FoundByRoslyn);
+        Add(UnaryOperatorMethod(operation), token, CallOrigin.Implicit);
         base.VisitBinaryOperator(operation);
     }
 
@@ -131,14 +158,24 @@ internal sealed class CallWalker(CallScope scope) : OperationWalker
     public override void VisitCompoundAssignment(ICompoundAssignmentOperation operation)
     {
         var method = operation.OperatorMethod;
-        Add(method, OperatorToken(operation.Syntax), OriginOf(method));
+        Add(
+            method,
+            OperatorToken(operation.Syntax),
+            OriginOf(method),
+            method is { IsStatic: false } ? operation.Target.Type : null
+        );
         base.VisitCompoundAssignment(operation);
     }
 
     public override void VisitIncrementOrDecrement(IIncrementOrDecrementOperation operation)
     {
         var method = operation.OperatorMethod;
-        Add(method, OperatorToken(operation.Syntax), OriginOf(method));
+        Add(
+            method,
+            OperatorToken(operation.Syntax),
+            OriginOf(method),
+            method is { IsStatic: false } ? operation.Target.Type : null
+        );
         base.VisitIncrementOrDecrement(operation);
     }
 
@@ -178,12 +215,19 @@ internal sealed class CallWalker(CallScope scope) : OperationWalker
             var info = model.GetForEachStatementInfo(syntax);
             var site = syntax.GetFirstToken();
             var origin = operation.IsAsynchronous ? CallOrigin.Implicit : CallOrigin.FoundByRoslyn;
-            Add(info.GetEnumeratorMethod, site, origin);
-            Add(info.MoveNextMethod, site, origin);
-            Add(info.CurrentProperty, site, origin);
-            Add(EnumeratorDisposeOf(info), site, CallOrigin.Implicit);
-            AddAwaitable(info.MoveNextAwaitableInfo, site, CallOrigin.Implicit);
-            AddAwaitable(info.DisposeAwaitableInfo, site, CallOrigin.Implicit);
+            var enumerator = info.GetEnumeratorMethod?.ReturnType;
+            var dispose = EnumeratorDisposeOf(info);
+            Add(info.GetEnumeratorMethod, site, origin, operation.Collection.Type);
+            Add(info.MoveNextMethod, site, origin, enumerator);
+            Add(info.CurrentProperty, site, origin, enumerator);
+            Add(dispose, site, CallOrigin.Implicit, enumerator);
+            AddAwaitable(
+                info.MoveNextAwaitableInfo,
+                site,
+                CallOrigin.Implicit,
+                info.MoveNextMethod?.ReturnType
+            );
+            AddAwaitable(info.DisposeAwaitableInfo, site, CallOrigin.Implicit, dispose?.ReturnType);
             if (syntax is ForEachVariableStatementSyntax variable)
                 AddDeconstruction(model.GetDeconstructionInfo(variable), site);
         }
@@ -197,7 +241,7 @@ internal sealed class CallWalker(CallScope scope) : OperationWalker
         {
             var info = model.GetAwaitExpressionInfo(syntax);
             var site = syntax.GetFirstToken();
-            AddAwaitable(info, site, CallOrigin.FoundByRoslyn);
+            AddAwaitable(info, site, CallOrigin.FoundByRoslyn, operation.Operation.Type);
         }
 
         base.VisitAwait(operation);
@@ -214,7 +258,12 @@ internal sealed class CallWalker(CallScope scope) : OperationWalker
     // The site is the type of the pattern, or its opening parenthesis without a type
     public override void VisitRecursivePattern(IRecursivePatternOperation operation)
     {
-        Add(operation.DeconstructSymbol, operation.Syntax.GetFirstToken(), CallOrigin.Implicit);
+        Add(
+            operation.DeconstructSymbol,
+            operation.Syntax.GetFirstToken(),
+            CallOrigin.Implicit,
+            operation.MatchedType
+        );
         base.VisitRecursivePattern(operation);
     }
 
@@ -222,28 +271,40 @@ internal sealed class CallWalker(CallScope scope) : OperationWalker
     {
         var site = IndexToken(operation.Syntax);
         var indexer = operation.IndexerSymbol;
+        var receiver = operation.Instance.Type;
         // FindCallers reports an indexer property behind ^ but not a Slice method
         var origin = indexer is IPropertySymbol ? CallOrigin.FoundByRoslyn : CallOrigin.Implicit;
-        Add(operation.LengthSymbol, site, CallOrigin.Implicit);
-        Add(indexer, site, origin);
+        Add(operation.LengthSymbol, site, CallOrigin.Implicit, receiver);
+        Add(indexer, site, origin, receiver);
         base.VisitImplicitIndexerReference(operation);
     }
 
     public override void VisitListPattern(IListPatternOperation operation)
     {
         var site = operation.Syntax.GetFirstToken();
-        Add(operation.LengthSymbol, site, CallOrigin.Implicit);
-        Add(operation.IndexerSymbol, site, CallOrigin.Implicit);
+        var receiver = operation.NarrowedType;
+        Add(operation.LengthSymbol, site, CallOrigin.Implicit, receiver);
+        Add(operation.IndexerSymbol, site, CallOrigin.Implicit, receiver);
         base.VisitListPattern(operation);
     }
 
     public override void VisitSlicePattern(ISlicePatternOperation operation)
     {
-        Add(operation.SliceSymbol, operation.Syntax.GetFirstToken(), CallOrigin.Implicit);
+        Add(
+            operation.SliceSymbol,
+            operation.Syntax.GetFirstToken(),
+            CallOrigin.Implicit,
+            operation.NarrowedType
+        );
         base.VisitSlicePattern(operation);
     }
 
-    private void Add(ISymbol? symbol, SyntaxNodeOrToken site, CallOrigin origin)
+    private void Add(
+        ISymbol? symbol,
+        SyntaxNodeOrToken site,
+        CallOrigin origin,
+        ITypeSymbol? receiver = null
+    )
     {
         if (
             symbol is null
@@ -254,14 +315,25 @@ internal sealed class CallWalker(CallScope scope) : OperationWalker
             return;
         }
 
-        _calls.Add(new CallSite(Normalize(symbol), location));
+        _calls.Add(new CallSite(Normalize(symbol), location, receiver));
     }
 
-    private void AddAwaitable(AwaitExpressionInfo info, SyntaxToken site, CallOrigin awaiterOrigin)
+    private void AddAwaitable(
+        AwaitExpressionInfo info,
+        SyntaxToken site,
+        CallOrigin awaiterOrigin,
+        ITypeSymbol? awaited
+    )
     {
-        Add(info.GetAwaiterMethod, site, awaiterOrigin);
-        Add(info.IsCompletedProperty, site, CallOrigin.Implicit);
-        Add(info.GetResultMethod, site, CallOrigin.Implicit);
+        var awaiter = info.GetAwaiterMethod?.ReturnType;
+        Add(
+            info.GetAwaiterMethod,
+            site,
+            awaiterOrigin,
+            info.GetAwaiterMethod is { IsStatic: false } ? awaited : null
+        );
+        Add(info.IsCompletedProperty, site, CallOrigin.Implicit, awaiter);
+        Add(info.GetResultMethod, site, CallOrigin.Implicit, awaiter);
     }
 
     private void AddDeconstruction(DeconstructionInfo info, SyntaxToken site)
@@ -288,7 +360,8 @@ internal sealed class CallWalker(CallScope scope) : OperationWalker
             Add(
                 DisposeOf(type, isAsynchronous, model.Compilation),
                 syntax.GetFirstToken(),
-                isAsynchronous ? CallOrigin.Implicit : CallOrigin.FoundByRoslyn
+                isAsynchronous ? CallOrigin.Implicit : CallOrigin.FoundByRoslyn,
+                type
             );
         }
     }
@@ -317,12 +390,13 @@ internal sealed class CallWalker(CallScope scope) : OperationWalker
             isAsynchronous ? "System.IAsyncDisposable" : "System.IDisposable"
         );
         var member = contract?.GetMembers(name).OfType<IMethodSymbol>().FirstOrDefault();
-        if (
-            member is not null
-            && type.FindImplementationForInterfaceMember(member) is IMethodSymbol implementation
-        )
+        if (member is not null)
         {
-            return implementation;
+            if (type.FindImplementationForInterfaceMember(member) is IMethodSymbol implementation)
+                return implementation;
+
+            if (type.AllInterfaces.Prepend(type).Contains(contract, SymbolEqualityComparer.Default))
+                return member;
         }
 
         return type.GetMembers(name)
@@ -333,6 +407,13 @@ internal sealed class CallWalker(CallScope scope) : OperationWalker
     // Roslyn finds the static operators, so the instance operators of C# 14 are the ones it misses
     private static CallOrigin OriginOf(IMethodSymbol? method) =>
         method is { IsStatic: false } ? CallOrigin.Implicit : CallOrigin.FoundByRoslyn;
+
+    private static IMethodSymbol? UnaryOperatorMethod(IBinaryOperation operation) =>
+        operation.OperatorKind
+            is BinaryOperatorKind.ConditionalAnd
+                or BinaryOperatorKind.ConditionalOr
+            ? _binaryUnaryOperator?.GetValue(operation) as IMethodSymbol
+            : null;
 
     // The compiler binds the interface member, even when the enumerator is a concrete type
     private static IMethodSymbol? EnumeratorDisposeOf(ForEachStatementInfo info)
@@ -390,6 +471,10 @@ internal sealed class CallWalker(CallScope scope) : OperationWalker
                 ArgumentList.Arguments: [{ Expression: var argument }, ..],
             } => argument,
             ElementBindingExpressionSyntax
+            {
+                ArgumentList.Arguments: [{ Expression: var argument }, ..],
+            } => argument,
+            ImplicitElementAccessSyntax
             {
                 ArgumentList.Arguments: [{ Expression: var argument }, ..],
             } => argument,

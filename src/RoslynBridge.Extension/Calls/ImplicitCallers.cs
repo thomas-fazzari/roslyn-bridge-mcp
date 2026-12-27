@@ -2,18 +2,20 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.FindSymbols;
 
 namespace RoslynBridge.Extension;
 
 /// <param name="Caller">The member that holds the call, as the callers finder of Roslyn names it.</param>
 /// <param name="Site">The token that the call is reported at.</param>
-internal readonly record struct ImplicitCaller(ISymbol Caller, Location Site);
+/// <param name="Through">The base or interface member the call goes through, or null for a direct call.</param>
+internal readonly record struct ImplicitCaller(ISymbol Caller, Location Site, ISymbol? Through);
 
 /// <summary>
 /// Finds the calls of a member that the compiler inserts without call syntax, which Roslyn's finders miss.
 /// </summary>
 /// <remarks>
-/// <para>A scan binds only the syntax that can hide such a call, in the projects that can see the member.</para>
+/// <para>A scan binds only the syntax that can hide such a call, in the projects that can see the member or its bases.</para>
 /// <para>A call of an implicit user-defined conversion is not found, since that needs the binding of all code.</para>
 /// </remarks>
 internal static class ImplicitCallers
@@ -29,17 +31,54 @@ internal static class ImplicitCallers
         if (scans == ImplicitScan.None)
             return [];
 
+        const ImplicitScan LOOP_SCANS = ImplicitScan.ForEach | ImplicitScan.AwaitForEach;
+        List<INamedTypeSymbol>? derivedEnumerators = null;
+        if (
+            (scans & LOOP_SCANS) != ImplicitScan.None
+            && symbol.ContainingType is { TypeKind: TypeKind.Class, IsEnumerator: false } owner
+        )
+        {
+            derivedEnumerators =
+            [
+                .. (
+                    await SymbolFinder.FindDerivedClassesAsync(
+                        owner,
+                        solution,
+                        cancellationToken: cancellationToken
+                    )
+                ).Where(derived => derived.IsEnumerator),
+            ];
+            if (derivedEnumerators.Count == 0)
+                scans &= ~LOOP_SCANS;
+        }
+
+        if (scans == ImplicitScan.None)
+            return [];
+
+        List<ISymbol> baseTargets =
+        [
+            .. symbol
+                .Definition.BaseMembers.Select(CallWalker.Normalize)
+                .Distinct(SymbolEqualityComparer.Default),
+        ];
         var callers = new List<ImplicitCaller>();
         foreach (
-            var project in solution.ProjectsThatSee(
-                solution.GetProject(target.ContainingAssembly, cancellationToken)
-            )
+            var project in solution.ProjectsThatSee(baseTargets.Prepend(target), cancellationToken)
         )
         {
             foreach (var document in project.Documents)
             {
                 cancellationToken.ThrowIfCancellationRequested();
-                await ScanAsync(document, scans, target, callers, cancellationToken);
+                await ScanAsync(
+                    document,
+                    scans,
+                    symbol,
+                    target,
+                    baseTargets,
+                    derivedEnumerators,
+                    callers,
+                    cancellationToken
+                );
             }
         }
 
@@ -49,7 +88,10 @@ internal static class ImplicitCallers
     private static async Task ScanAsync(
         Document document,
         ImplicitScan scans,
+        ISymbol symbol,
         ISymbol target,
+        IReadOnlyList<ISymbol> baseTargets,
+        IReadOnlyList<INamedTypeSymbol>? derivedEnumerators,
         List<ImplicitCaller> callers,
         CancellationToken cancellationToken
     )
@@ -79,13 +121,96 @@ internal static class ImplicitCallers
             walked = node.Span.End;
             var walker = new CallWalker(CallScope.MissedByFindCallers);
             walker.Visit(operation);
-            foreach (var call in walker.Calls.Where(call => IsSameMember(call.Callee, target)))
+            foreach (var call in walker.Calls)
             {
+                if (!Matches(call.Callee, target, baseTargets, out var through))
+                    continue;
+
+                if (
+                    through is not null
+                    && !await CanReachAsync(
+                        call.Receiver,
+                        symbol.ContainingType,
+                        derivedEnumerators,
+                        model.Compilation,
+                        document.Project.Solution,
+                        cancellationToken
+                    )
+                )
+                {
+                    continue;
+                }
+
                 var caller = EnclosingMember(model, call.Site.SourceSpan.Start, cancellationToken);
                 if (caller is not null)
-                    callers.Add(new ImplicitCaller(caller, call.Site));
+                    callers.Add(new ImplicitCaller(caller, call.Site, through));
             }
         }
+    }
+
+    private static async Task<bool> CanReachAsync(
+        ITypeSymbol? receiver,
+        INamedTypeSymbol target,
+        IReadOnlyList<INamedTypeSymbol>? derivedEnumerators,
+        Compilation compilation,
+        Solution solution,
+        CancellationToken cancellationToken
+    )
+    {
+        if (derivedEnumerators is not null && receiver is INamedTypeSymbol { IsEnumerator: true })
+        {
+            foreach (var derived in derivedEnumerators)
+            {
+                if (
+                    await ReceiverFilter.MayHoldAsync(
+                        receiver,
+                        derived,
+                        compilation,
+                        solution,
+                        cancellationToken
+                    )
+                )
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        return await ReceiverFilter.MayHoldAsync(
+            receiver,
+            target,
+            compilation,
+            solution,
+            cancellationToken
+        );
+    }
+
+    private static bool Matches(
+        ISymbol callee,
+        ISymbol target,
+        IReadOnlyList<ISymbol> baseTargets,
+        out ISymbol? through
+    )
+    {
+        if (callee.IsSameMember(target))
+        {
+            through = null;
+            return true;
+        }
+
+        foreach (var candidate in baseTargets)
+        {
+            if (callee.IsSameMember(candidate))
+            {
+                through = candidate;
+                return true;
+            }
+        }
+
+        through = null;
+        return false;
     }
 
     // The implicit operations of a node, such as the handler creation of an interpolated string, wrap its explicit one
@@ -103,15 +228,6 @@ internal static class ImplicitCallers
 
         return operation;
     }
-
-    // Symbols of different compilations are never equal, so they are matched by their documentation ID
-    // That also matches a type that an assembly forwards, such as one of netstandard and System.Collections
-    private static bool IsSameMember(ISymbol callee, ISymbol target) =>
-        SymbolEqualityComparer.Default.Equals(callee, target)
-        || (
-            callee.GetDocumentationCommentId() is { } id
-            && string.Equals(id, target.GetDocumentationCommentId(), StringComparison.Ordinal)
-        );
 
     // The member that the callers finder names: lambdas belong to their member, and accessors to their property
     private static ISymbol? EnclosingMember(

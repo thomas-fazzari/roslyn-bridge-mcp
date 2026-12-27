@@ -68,7 +68,7 @@ In the extension, `References`, `Calls`, `Expression`, `Unused` and `Edits` each
 
 `src/RoslynBridge.Extension` runs inside the Roslyn process and calls internal Roslyn members through reflection. It answers `references`, `reads` and `writes` without the 500 ms batching delay of the LSP handler, `callers` through interface and base members, `callers` and `callees` with the calls that the compiler inserts without call syntax, `expression` with the compiler facts at a position, and `symbols` with `unused`. LSP cannot answer the last two.
 
-The finders of Roslyn miss some inserted calls, such as the `Dispose` of a `foreach` or the methods of a query expression. `callers` finds them by walking the operations of the syntax that can hide such a call, in the projects that can see the member. It does nothing for an ordinary member. `callees` walks the whole declaration.
+The finders of Roslyn miss some inserted calls, such as the `Dispose` of a `foreach` or the methods of a query expression. `callers` finds them by walking the operations of the syntax that can hide such a call, in the projects that can see the member or its bases. It does nothing for an ordinary member. `callees` walks the whole declaration.
 
 Roslyn keeps a `#if` branch that no loaded framework compiles as plain text. `InactiveBranches` finds the branches that hold a name and compiles their projects again with the preprocessor symbols that activate them, in at most 8 variants of the solution. `references`, `callers`, `unused` and `rename` search the symbol in each variant.
 

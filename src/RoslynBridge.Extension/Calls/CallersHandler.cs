@@ -2,10 +2,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 using Microsoft.CodeAnalysis;
-using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Microsoft.CodeAnalysis.Extensions;
 using Microsoft.CodeAnalysis.FindSymbols;
-using Microsoft.CodeAnalysis.Operations;
 
 namespace RoslynBridge.Extension;
 
@@ -20,6 +18,8 @@ internal sealed class CallersHandler
     : IExtensionDocumentMessageHandler<PositionRequest, CallersResponse>
 {
     private static readonly CallersResponse _notFound = new(Found: false, [], Generated: 0, []);
+
+    public CallersHandler() => CallWalker.EnsureSupported();
 
     public async Task<CallersResponse> ExecuteAsync(
         PositionRequest message,
@@ -39,7 +39,7 @@ internal sealed class CallersHandler
         {
             found.Add(
                 call.Caller,
-                through: null,
+                call.Through?.MemberName,
                 Unseen([call.Site], solution, seen, cancellationToken),
                 solution
             );
@@ -145,79 +145,11 @@ internal sealed class CallersHandler
         var reaching = new List<Location>();
         foreach (var location in locations)
         {
-            if (await MayHoldAsync(location, target, solution, cancellationToken))
+            if (await ReceiverFilter.MayHoldAsync(location, target, solution, cancellationToken))
                 reaching.Add(location);
         }
 
         return reaching;
-    }
-
-    /// <returns>True unless the static type of the receiver at <paramref name="location"/> cannot hold a <paramref name="target"/>.</returns>
-    private static async Task<bool> MayHoldAsync(
-        Location location,
-        INamedTypeSymbol target,
-        Solution solution,
-        CancellationToken cancellationToken
-    )
-    {
-        if (
-            location.SourceTree is not { } tree
-            || solution.GetDocument(tree) is not { } document
-            || await document.GetSemanticModelAsync(cancellationToken) is not { } model
-        )
-        {
-            return true;
-        }
-
-        var root = await tree.GetRootAsync(cancellationToken);
-        var node = root.FindNode(location.SourceSpan, getInnermostNodeForTie: true);
-        if (
-            ReceiverType(model, node, cancellationToken)
-            is not {
-                TypeKind: not (TypeKind.TypeParameter or TypeKind.Dynamic or TypeKind.Error)
-            } receiver
-        )
-        {
-            return true;
-        }
-
-        // A project sees the target type through its own compilation
-        return SymbolFinder
-                .FindSimilarSymbols(target, model.Compilation, cancellationToken)
-                .FirstOrDefault()
-                is not { } held
-            || model.Compilation.ClassifyCommonConversion(held, receiver).Exists;
-    }
-
-    // Roslyn also reports a local declaration of a disposable type as a call of Dispose
-    private static ITypeSymbol? ReceiverType(
-        SemanticModel model,
-        SyntaxNode node,
-        CancellationToken cancellationToken
-    )
-    {
-        for (var current = node; current is not null; current = current.Parent)
-        {
-            switch (model.GetOperation(current, cancellationToken))
-            {
-                case IInvocationOperation invocation:
-                    return invocation.Instance?.Type;
-                case IMemberReferenceOperation reference:
-                    return reference.Instance?.Type;
-                case IVariableDeclarationOperation declaration:
-                    return declaration.GetDeclaredVariables().FirstOrDefault()?.Type;
-                case IVariableDeclarationGroupOperation group:
-                    return group
-                        .Declarations.SelectMany(declaration => declaration.GetDeclaredVariables())
-                        .FirstOrDefault()
-                        ?.Type;
-            }
-
-            if (current is StatementSyntax)
-                return null;
-        }
-
-        return null;
     }
 
     private sealed record Caller(
