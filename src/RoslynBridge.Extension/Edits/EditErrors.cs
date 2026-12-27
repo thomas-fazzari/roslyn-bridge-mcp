@@ -37,9 +37,25 @@ internal static class EditErrors
         var known = new List<BrokenCode>();
         foreach (var document in before)
         {
-            known.AddRange(await ErrorsAsync(document, origin, cancellationToken));
+            List<BrokenCode> previous = [.. await ErrorsAsync(document, origin, cancellationToken)];
+            if (
+                document.Id != after.Id
+                && after.Project.Solution.GetDocument(document.Id) is { } edited
+            )
+            {
+                // Errors that stay in another edited file did not move into this created file
+                Subtract(previous, [.. await ErrorsAsync(edited, origin, cancellationToken)]);
+            }
+
+            known.AddRange(previous);
         }
 
+        Subtract(errors, known);
+        return errors;
+    }
+
+    private static void Subtract(List<BrokenCode> errors, List<BrokenCode> known)
+    {
         foreach (var matches in _matches)
         {
             known.RemoveAll(old =>
@@ -52,8 +68,6 @@ internal static class EditErrors
                 return true;
             });
         }
-
-        return errors;
     }
 
     private static async Task<IReadOnlyList<BrokenCode>> ErrorsAsync(

@@ -37,7 +37,7 @@ change src/Calculator.cs
 + int Compute(int a, int b)
 ```
 
-Excerpts keep some unchanged context. A `preview truncated:` line marks changes that exceed the comparison or display limits.
+Excerpts keep some unchanged context. A `preview truncated:` line marks changes that exceed the display limit.
 The preview response is limited to 32 000 characters. A `truncated:` line marks omitted files or warnings.
 These limits apply to the preview only. Applying writes the whole edit.
 
@@ -66,7 +66,7 @@ breaks a use of generated code: src/Orders.cs 9:52 CS1061 'OrderContext' does no
 | `breaks a use of generated code`          | The generator no longer writes a member that this file uses. Edit the file by hand.                                                                                                   |
 | `inactive and generated code not checked` | The check failed or took more than a third of the request timeout. The line gives the reason.                                                                                         |
 
-Inactive branches in other files are checked when the edit renames or removes a declaration, or changes its modifiers. An edit that only changes the type of a member is not checked there.
+Inactive branches in other files are checked when the edit removes or changes a declaration's name, modifiers, type, base list or primary constructor, and the branch writes the declaration's or containing type's name.
 
 An edit that would write conflict markers returns `invalid_request`.
 

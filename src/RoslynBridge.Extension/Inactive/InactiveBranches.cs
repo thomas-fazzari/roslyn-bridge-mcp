@@ -125,7 +125,8 @@ internal static class InactiveBranches
         Solution solution,
         IEnumerable<InactiveSites> sites,
         VariantCache? cache,
-        CancellationToken cancellationToken
+        CancellationToken cancellationToken,
+        IReadOnlySet<(DocumentId Id, string Label)>? skip = null
     )
     {
         var branches = new Dictionary<string, Branches>(StringComparer.Ordinal);
@@ -140,7 +141,18 @@ internal static class InactiveBranches
                 )
             )
             {
-                var found = new InactiveSites(documents, [.. branch]);
+                List<Document> target = skip is null
+                    ? [.. documents]
+                    :
+                    [
+                        .. documents.Where(document =>
+                            !skip.Contains((document.Id, branch.Key.Label))
+                        ),
+                    ];
+                if (target.Count == 0)
+                    continue;
+
+                var found = new InactiveSites(target, [.. branch]);
                 if (branch.Key.Symbols is not { } changes)
                 {
                     left.Add(found);

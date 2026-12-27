@@ -671,9 +671,9 @@ breaks a use of generated code: src/Orders.cs 9:52 CS1061 'OrderContext' does no
   this file uses. Edit the file by hand.
 "inactive and generated code not checked: REASON" means that this check failed
 or took more than a third of the request timeout.
-Inactive branches in other files are checked when the edit renames or removes a
-declaration, or changes its modifiers. An edit that only changes the type of a
-member is not checked there.
+Inactive branches in other files are checked when the edit removes or changes a
+declaration's name, modifiers, type, base list or primary constructor, and the
+branch writes the declaration's or containing type's name.
 An edit that would write conflict markers returns invalid_request.
 
 Edits must remain inside the workspace. The bridge rejects symlinks below its

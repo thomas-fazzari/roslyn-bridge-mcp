@@ -140,4 +140,15 @@ public sealed class TextPreviewTests
         preview.Truncated.Should().BeTrue();
         preview.Changes.Should().ContainSingle();
     }
+
+    [Fact]
+    public void LargeLineInsertionWithinThePreviewBudgetIsNotMarkedTruncated()
+    {
+        var inserted = new string('\n', TextPreview.MAXIMUM_DIFF_LINES + 1);
+
+        var preview = TextPreview.Create(string.Empty, inserted);
+
+        preview.Truncated.Should().BeFalse();
+        preview.Changes.Should().ContainSingle().Which.After.Should().Be(inserted);
+    }
 }
