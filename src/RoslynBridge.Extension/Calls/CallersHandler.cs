@@ -39,7 +39,7 @@ internal sealed class CallersHandler
         {
             found.Add(
                 call.Caller,
-                through: null,
+                call.Through?.MemberName,
                 Unseen([call.Site], solution, seen, cancellationToken),
                 solution
             );
@@ -171,22 +171,97 @@ internal sealed class CallersHandler
 
         var root = await tree.GetRootAsync(cancellationToken);
         var node = root.FindNode(location.SourceSpan, getInnermostNodeForTie: true);
+        return await MayHoldAsync(
+            ReceiverType(model, node, cancellationToken),
+            target,
+            model.Compilation,
+            solution,
+            cancellationToken
+        );
+    }
+
+    /// <returns>True unless <paramref name="receiver"/> cannot hold a <paramref name="target"/>.</returns>
+    internal static async Task<bool> MayHoldAsync(
+        ITypeSymbol? receiver,
+        INamedTypeSymbol target,
+        Compilation compilation,
+        Solution solution,
+        CancellationToken cancellationToken
+    )
+    {
         if (
-            ReceiverType(model, node, cancellationToken)
-            is not {
-                TypeKind: not (TypeKind.TypeParameter or TypeKind.Dynamic or TypeKind.Error)
-            } receiver
+            receiver is INamedTypeSymbol
+            {
+                OriginalDefinition.SpecialType: SpecialType.System_Nullable_T,
+                TypeArguments: [var underlying],
+            }
+        )
+        {
+            receiver = underlying;
+        }
+
+        if (
+            receiver
+            is not { TypeKind: not (TypeKind.TypeParameter or TypeKind.Dynamic or TypeKind.Error) }
         )
         {
             return true;
         }
 
         // A project sees the target type through its own compilation
+        if (
+            SymbolFinder
+                .FindSimilarSymbols(target, compilation, cancellationToken)
+                .FirstOrDefault() is
+            { } held
+        )
+        {
+            return CanHold(held, receiver, compilation);
+        }
+
+        // A call through a base member can live in a project that does not reference target's project
+        if (
+            solution.GetProject(target.ContainingAssembly, cancellationToken)
+                is not { } targetProject
+            || await targetProject.GetCompilationAsync(cancellationToken)
+                is not { } targetCompilation
+        )
+        {
+            return true;
+        }
+
         return SymbolFinder
-                .FindSimilarSymbols(target, model.Compilation, cancellationToken)
+                .FindSimilarSymbols(target, targetCompilation, cancellationToken)
                 .FirstOrDefault()
-                is not { } held
-            || model.Compilation.ClassifyCommonConversion(held, receiver).Exists;
+                is not { } targetHeld
+            || SymbolFinder
+                .FindSimilarSymbols(receiver, targetCompilation, cancellationToken)
+                .FirstOrDefault()
+                is not { } targetReceiver
+            || CanHold(targetHeld, targetReceiver, targetCompilation);
+    }
+
+    private static bool CanHold(
+        INamedTypeSymbol held,
+        ITypeSymbol receiver,
+        Compilation compilation
+    )
+    {
+        if (
+            held.IsGenericType
+            && held.Supertypes.Prepend(held)
+                .Any(type =>
+                    SymbolEqualityComparer.Default.Equals(
+                        type.OriginalDefinition,
+                        receiver.OriginalDefinition
+                    )
+                )
+        )
+        {
+            return true;
+        }
+
+        return compilation.ClassifyCommonConversion(held, receiver).Exists;
     }
 
     // Roslyn also reports a local declaration of a disposable type as a call of Dispose
@@ -198,22 +273,28 @@ internal sealed class CallersHandler
     {
         for (var current = node; current is not null; current = current.Parent)
         {
-            switch (model.GetOperation(current, cancellationToken))
+            if (model.GetOperation(current, cancellationToken) is { } operation)
             {
-                case IInvocationOperation invocation:
-                    return invocation.Instance?.Type;
-                case IMemberReferenceOperation reference:
-                    return reference.Instance?.Type;
-                case IVariableDeclarationOperation declaration:
-                    return declaration.GetDeclaredVariables().FirstOrDefault()?.Type;
-                case IVariableDeclarationGroupOperation group:
-                    return group
+                return operation switch
+                {
+                    IInvocationOperation invocation => invocation.Instance?.Type,
+                    IMemberReferenceOperation reference => reference.Instance?.Type,
+                    IAwaitOperation awaited => awaited.Operation.Type,
+                    IImplicitIndexerReferenceOperation indexer => indexer.Instance.Type,
+                    IVariableDeclaratorOperation declarator => declarator.Symbol.Type,
+                    IVariableDeclarationOperation declaration => declaration
+                        .GetDeclaredVariables()
+                        .FirstOrDefault()
+                        ?.Type,
+                    IVariableDeclarationGroupOperation group => group
                         .Declarations.SelectMany(declaration => declaration.GetDeclaredVariables())
                         .FirstOrDefault()
-                        ?.Type;
+                        ?.Type,
+                    _ => null,
+                };
             }
 
-            if (current is StatementSyntax)
+            if (current is StatementSyntax or ArgumentSyntax)
                 return null;
         }
 

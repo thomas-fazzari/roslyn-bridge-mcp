@@ -32,11 +32,11 @@ internal sealed class CalleesHandler
 
         var walker = new CallWalker(CallScope.AllCalls);
         var walked = false;
-        foreach (var reference in symbol.DeclaringSyntaxReferences)
+        foreach (var reference in ImplementationPart(symbol).DeclaringSyntaxReferences)
         {
             var declaration = await reference.GetSyntaxAsync(cancellationToken);
             if (
-                !HasBody(declaration)
+                !IsCallableDeclaration(declaration)
                 || solution.GetDocument(reference.SyntaxTree) is not { } source
                 || await source.GetSemanticModelAsync(cancellationToken) is not { } model
             )
@@ -130,8 +130,17 @@ internal sealed class CalleesHandler
             .FindNode(call.Site.SourceSpan, getInnermostNodeForTie: true)
             is ConstructorDeclarationSyntax;
 
-    // Declarations without a body, such as a type of a primary ctor, stay with callHierarchy
-    private static bool HasBody(SyntaxNode declaration) =>
+    private static ISymbol ImplementationPart(ISymbol symbol) =>
+        symbol.OriginalDefinition switch
+        {
+            IMethodSymbol { PartialImplementationPart: { } implementation } => implementation,
+            IPropertySymbol { PartialImplementationPart: { } implementation } => implementation,
+            IEventSymbol { PartialImplementationPart: { } implementation } => implementation,
+            _ => symbol,
+        };
+
+    // Non-callable declarations, such as a type with a primary ctor, stay with callHierarchy
+    private static bool IsCallableDeclaration(SyntaxNode declaration) =>
         declaration
             is BaseMethodDeclarationSyntax
                 or AccessorDeclarationSyntax

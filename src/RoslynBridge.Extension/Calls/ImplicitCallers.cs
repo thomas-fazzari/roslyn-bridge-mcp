@@ -7,13 +7,14 @@ namespace RoslynBridge.Extension;
 
 /// <param name="Caller">The member that holds the call, as the callers finder of Roslyn names it.</param>
 /// <param name="Site">The token that the call is reported at.</param>
-internal readonly record struct ImplicitCaller(ISymbol Caller, Location Site);
+/// <param name="Through">The base or interface member the call goes through, or null for a direct call.</param>
+internal readonly record struct ImplicitCaller(ISymbol Caller, Location Site, ISymbol? Through);
 
 /// <summary>
 /// Finds the calls of a member that the compiler inserts without call syntax, which Roslyn's finders miss.
 /// </summary>
 /// <remarks>
-/// <para>A scan binds only the syntax that can hide such a call, in the projects that can see the member.</para>
+/// <para>A scan binds only the syntax that can hide such a call, in the projects that can see the member or its bases.</para>
 /// <para>A call of an implicit user-defined conversion is not found, since that needs the binding of all code.</para>
 /// </remarks>
 internal static class ImplicitCallers
@@ -29,17 +30,32 @@ internal static class ImplicitCallers
         if (scans == ImplicitScan.None)
             return [];
 
+        List<ISymbol> baseTargets =
+        [
+            .. symbol
+                .Definition.BaseMembers.Select(CallWalker.Normalize)
+                .Distinct(SymbolEqualityComparer.Default),
+        ];
         var callers = new List<ImplicitCaller>();
-        foreach (
-            var project in solution.ProjectsThatSee(
-                solution.GetProject(target.ContainingAssembly, cancellationToken)
-            )
-        )
+        var projects = baseTargets
+            .Prepend(target)
+            .Select(member => solution.GetProject(member.ContainingAssembly, cancellationToken))
+            .SelectMany(solution.ProjectsThatSee)
+            .DistinctBy(project => project.Id);
+        foreach (var project in projects)
         {
             foreach (var document in project.Documents)
             {
                 cancellationToken.ThrowIfCancellationRequested();
-                await ScanAsync(document, scans, target, callers, cancellationToken);
+                await ScanAsync(
+                    document,
+                    scans,
+                    symbol,
+                    target,
+                    baseTargets,
+                    callers,
+                    cancellationToken
+                );
             }
         }
 
@@ -49,7 +65,9 @@ internal static class ImplicitCallers
     private static async Task ScanAsync(
         Document document,
         ImplicitScan scans,
+        ISymbol symbol,
         ISymbol target,
+        IReadOnlyList<ISymbol> baseTargets,
         List<ImplicitCaller> callers,
         CancellationToken cancellationToken
     )
@@ -79,13 +97,56 @@ internal static class ImplicitCallers
             walked = node.Span.End;
             var walker = new CallWalker(CallScope.MissedByFindCallers);
             walker.Visit(operation);
-            foreach (var call in walker.Calls.Where(call => IsSameMember(call.Callee, target)))
+            foreach (var call in walker.Calls)
             {
+                if (!Matches(call.Callee, target, baseTargets, out var through))
+                    continue;
+
+                if (
+                    through is not null
+                    && !await CallersHandler.MayHoldAsync(
+                        call.Receiver,
+                        symbol.ContainingType,
+                        model.Compilation,
+                        document.Project.Solution,
+                        cancellationToken
+                    )
+                )
+                {
+                    continue;
+                }
+
                 var caller = EnclosingMember(model, call.Site.SourceSpan.Start, cancellationToken);
                 if (caller is not null)
-                    callers.Add(new ImplicitCaller(caller, call.Site));
+                    callers.Add(new ImplicitCaller(caller, call.Site, through));
             }
         }
+    }
+
+    private static bool Matches(
+        ISymbol callee,
+        ISymbol target,
+        IReadOnlyList<ISymbol> baseTargets,
+        out ISymbol? through
+    )
+    {
+        if (IsSameMember(callee, target))
+        {
+            through = null;
+            return true;
+        }
+
+        foreach (var candidate in baseTargets)
+        {
+            if (IsSameMember(callee, candidate))
+            {
+                through = candidate;
+                return true;
+            }
+        }
+
+        through = null;
+        return false;
     }
 
     // The implicit operations of a node, such as the handler creation of an interpolated string, wrap its explicit one
