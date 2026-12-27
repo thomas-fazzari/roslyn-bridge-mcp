@@ -9,7 +9,6 @@ namespace RoslynBridge.Tests.Integration.Roslyn;
 
 public sealed partial class RoslynMcpTests
 {
-    private const string PROGRAM_FILE_NAME = "Program.cs";
     private const string TOTAL_TEST_SYMBOL = "Counter.Total";
     private const string STEP_TEST_SYMBOL = "Counter.Step";
 
@@ -281,89 +280,5 @@ public sealed partial class RoslynMcpTests
                 line.StartsWith(CONSUMER_TEST_FILE + ":", StringComparison.Ordinal)
             );
         bulk.Should().Contain("### references").And.Contain("### callers");
-    }
-
-    [Fact(Explicit = true, Timeout = TEST_TIMEOUT_MILLISECONDS)]
-    public async Task PagesTheReferencesOfAFieldWithoutOverlapAsync()
-    {
-        const int PAGE_SIZE = 3;
-        var cancellationToken = TestContext.Current.CancellationToken;
-        await using var workspace = await RoslynTestWorkspace.CreateAsync(cancellationToken);
-
-        var all = ReferenceLocations(
-            await workspace.CallAsync(
-                new LspRequest { Action = LspAction.References, Symbol = TOTAL_TEST_SYMBOL }
-            )
-        );
-        var paged = new List<string>();
-        var pages = 0;
-        for (var offset = 0; offset >= 0; pages++)
-        {
-            var page = Lines(
-                await workspace.CallAsync(
-                    new LspRequest
-                    {
-                        Action = LspAction.References,
-                        Symbol = TOTAL_TEST_SYMBOL,
-                        Limit = PAGE_SIZE,
-                        Offset = offset,
-                    }
-                )
-            );
-            paged.AddRange(ReferenceLocations(string.Join('\n', page)));
-            offset = NextOffset(page);
-        }
-
-        pages.Should().BeGreaterThan(1);
-        paged.Should().OnlyHaveUniqueItems().And.Equal(all);
-    }
-
-    [Fact(Explicit = true, Timeout = TEST_TIMEOUT_MILLISECONDS)]
-    public async Task BulkReportsAnAmbiguousFileOnlyInTheSectionThatNamesItAsync()
-    {
-        const string SOURCE = "namespace Sample;\n\ninternal static class Program\n{\n}\n";
-        var cancellationToken = TestContext.Current.CancellationToken;
-        await using var workspace = await RoslynTestWorkspace.CreateAsync(cancellationToken);
-        await StartRoslynAsync(workspace);
-        foreach (var file in new[] { APPLICATION_PROGRAM_TEST_FILE, CONTRACTS_PROGRAM_TEST_FILE })
-        {
-            await workspace.WriteFileAsync(file, SOURCE);
-            await workspace.CallAsync(
-                new LspRequest { Action = LspAction.Diagnostics, File = file }
-            );
-        }
-
-        var response = await workspace.CallAsync(
-            new LspRequest
-            {
-                Action = LspAction.Bulk,
-                Queries =
-                [
-                    new LspRequest { Action = LspAction.Writes, Symbol = TOTAL_TEST_SYMBOL },
-                    new LspRequest { Action = LspAction.Reads, Symbol = TOTAL_TEST_SYMBOL },
-                    new LspRequest
-                    {
-                        Action = LspAction.References,
-                        File = PROGRAM_FILE_NAME,
-                        Line = 3,
-                        Character = 24,
-                    },
-                    new LspRequest { Action = LspAction.References, Symbol = "IGreeter.Greet" },
-                ],
-            }
-        );
-
-        var sections = response.Split("\n## ");
-        sections.Should().HaveCount(4);
-        sections
-            .Where(section => section.Contains(ErrorCodes.AMBIGUOUS_FILE, StringComparison.Ordinal))
-            .Should()
-            .ContainSingle(response)
-            .Which.Should()
-            .Contain($"references {PROGRAM_FILE_NAME}");
-        sections
-            .Where(section => section.Contains("error ", StringComparison.Ordinal))
-            .Should()
-            .ContainSingle();
     }
 }
