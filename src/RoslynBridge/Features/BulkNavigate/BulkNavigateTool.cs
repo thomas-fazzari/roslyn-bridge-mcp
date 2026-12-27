@@ -61,13 +61,7 @@ internal sealed record BulkQuery
     public bool Inherited { get; init; }
 
     public Result<NavigateRequest> ToRequest(bool context, Paging page) =>
-        NavigateRequest.From(
-            Action.ToLspAction(),
-            (Symbol, File, Line, Character),
-            Inherited,
-            context,
-            page
-        );
+        NavigateRequest.From(Action, (Symbol, File, Line, Character), Inherited, context, page);
 
     public string Label(int number) =>
         string.Create(

@@ -56,7 +56,6 @@ internal sealed class ServerTool(
                 RawRequest.From(method, parameters, apply),
                 cancellationToken
             ),
-            _ => throw new ArgumentOutOfRangeException(nameof(action)),
         };
 }
 

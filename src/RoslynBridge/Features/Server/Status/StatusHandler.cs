@@ -18,17 +18,20 @@ internal sealed class StatusHandler(SettingsMonitor settings, RoslynSession sess
         CancellationToken cancellationToken
     )
     {
-        var issues = session.ProjectIssues;
+        var state = session.State;
+        var connection = state.CurrentConnection;
+        var issues = connection?.ProjectIssues ?? [];
+        var options = settings.CurrentValue;
         return Task.FromResult<Result<SessionStatus>>(
             new SessionStatus(
-                session.IsRunning,
-                session.IsLoading,
-                settings.CurrentValue.WorkspaceRoot,
-                settings.CurrentValue.ServerPath,
-                session.Progress?.Text,
+                connection?.IsAlive is true,
+                state.IsLoading,
+                options.WorkspaceRoot,
+                options.ServerPath,
+                state.Progress?.Text,
                 Lines(issues, ProjectIssueKind.Error),
                 Lines(issues, ProjectIssueKind.Warning),
-                session.WatcherFailure is { } failure ? Summary(failure) : null
+                connection?.Documents.WatcherFailure is { } failure ? Summary(failure) : null
             )
         );
     }

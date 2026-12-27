@@ -44,7 +44,8 @@ In the extension, `References`, `Calls`, `Expression`, `Unused` and `Edits` each
 - A shared folder never depends on a feature, and the shared folders form no cycle.
 - A tool never uses another tool. `bulk_navigate` calls the handler of `navigate`.
 - Only the raw `request` action of `lsp` handles JSON. The other code uses the typed methods of `RoslynConnection`.
-- An expected failure is a `Result` with a `ToolError`. Any other exception is a bug, except a cancellation.
+- `Result` and `Result<T>` carry a `ToolError` for expected failures. Bugs and cancellations throw. Cancellation after a write returns an `EditFailure` with the receipt.
+- Use a named union when the outcome determines the next step. `ExtensionLookup<T>` tells the caller when to fall back to LSP. `EditOutcome` separates a rejection from a failure that requires recovery. Cover every case in a `switch` expression without a default arm.
 
 ## Calls and edits
 

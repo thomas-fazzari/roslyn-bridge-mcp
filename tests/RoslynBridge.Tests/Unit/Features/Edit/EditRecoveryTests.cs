@@ -14,8 +14,12 @@ public sealed class EditRecoveryTests : TempWorkspaceTests
     private const string UNTOUCHED_FILE = "Untouched.cs";
     private const string SOURCE_TEXT = "class A {}";
 
-    [Fact]
-    public async Task FailedCodeActionCommandAfterAWriteDropsProposalsAndReloadsRoslynAsync()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task FailedCodeActionCommandAfterAWriteDropsProposalsAndReloadsRoslynAsync(
+        bool serverWritesInCommand
+    )
     {
         var failing = new LspRequest
         {
@@ -27,7 +31,7 @@ public sealed class EditRecoveryTests : TempWorkspaceTests
             Apply = true,
         };
 
-        await AssertRecoversAsync(failing, serverWritesInCommand: false);
+        await AssertRecoversAsync(failing, serverWritesInCommand);
     }
 
     [Fact]
@@ -47,6 +51,7 @@ public sealed class EditRecoveryTests : TempWorkspaceTests
     private async Task AssertRecoversAsync(LspRequest failing, bool serverWritesInCommand)
     {
         var source = await WriteFileAsync(Root, SOURCE_FILE, SOURCE_TEXT);
+        var callback = await WriteFileAsync(Root, "Callback.cs", SOURCE_TEXT);
         var untouched = await WriteFileAsync(Root, UNTOUCHED_FILE, SOURCE_TEXT);
         var launches = 0;
         await using var session = CreateSession(
@@ -71,7 +76,7 @@ public sealed class EditRecoveryTests : TempWorkspaceTests
                             LspMethods.WORKSPACE_APPLY_EDIT,
                             new JsonObject
                             {
-                                ["edit"] = WorkspaceChanges(source, TextEdit(0, 6, 0, 7, "B")),
+                                ["edit"] = WorkspaceChanges(callback, TextEdit(0, 6, 0, 7, "B")),
                             },
                             TestCt
                         );
@@ -98,7 +103,12 @@ public sealed class EditRecoveryTests : TempWorkspaceTests
         var response = await tool.ExecuteAsync(failing, TestCt);
 
         response.Should().BeError(ErrorCodes.LSP);
-        ResultLines.Lines(ResponseText(response)).Should().Contain("failed step: command");
+        var lines = ResultLines.Lines(ResponseText(response));
+        lines.Should().Contain("failed step: command");
+        if (failing.Action is LspAction.CodeActions)
+            lines.Should().Contain($"change {SOURCE_FILE}");
+        if (serverWritesInCommand)
+            lines.Should().Contain("change Callback.cs");
         launches.Should().Be(1);
 
         var reused = await tool.ExecuteAsync(

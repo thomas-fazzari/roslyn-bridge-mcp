@@ -17,6 +17,7 @@ internal static class Concurrently
         Func<TItem, CancellationToken, Task<Result<T>>> run,
         CancellationToken cancellationToken
     )
+        where T : notnull
     {
         var results = new Result<T>[items.Count];
         await Parallel.ForEachAsync(
@@ -26,7 +27,11 @@ internal static class Concurrently
             {
                 try
                 {
-                    results[index] = await run(items[index], cancellationToken);
+                    var result = await run(items[index], cancellationToken);
+                    if (result is null)
+                        throw new InvalidOperationException("The query returned no result.");
+
+                    results[index] = result;
                 }
                 catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
                 {

@@ -68,7 +68,7 @@ internal sealed partial class WorkspaceEditService(WorkspacePaths paths)
     /// <summary>
     /// Returns an <see cref="EditFailure"/> when the edit fails after it changed a file.
     /// </summary>
-    public async Task<Result<EditReceipt>> ApplyAsync(
+    public async Task<EditOutcome> ApplyAsync(
         WorkspaceEdit edit,
         WorkspaceSnapshot snapshot,
         CancellationToken cancellationToken,
@@ -83,7 +83,7 @@ internal sealed partial class WorkspaceEditService(WorkspacePaths paths)
         try
         {
             var result = await ApplyPlannedAsync(edit, snapshot, cancellationToken);
-            if (result is ToolError error)
+            if (result.Error is { } error)
                 BridgeTelemetry.MarkFailed(activity, error.Code);
 
             return result;
@@ -95,7 +95,7 @@ internal sealed partial class WorkspaceEditService(WorkspacePaths paths)
         }
     }
 
-    private async Task<Result<EditReceipt>> ApplyPlannedAsync(
+    private async Task<EditOutcome> ApplyPlannedAsync(
         WorkspaceEdit edit,
         WorkspaceSnapshot snapshot,
         CancellationToken cancellationToken
@@ -103,7 +103,7 @@ internal sealed partial class WorkspaceEditService(WorkspacePaths paths)
     {
         var planned = await PlanAsync(edit, snapshot, cancellationToken);
         if (planned.IsError(out var planError, out var documents))
-            return planError;
+            return new EditRejected(planError);
 
         var writes = new List<FileWrite>();
         var completedOperations = new List<FileOperation>();
@@ -128,7 +128,7 @@ internal sealed partial class WorkspaceEditService(WorkspacePaths paths)
         return CompleteApply(completedOperations, failure, cleanupFailure);
     }
 
-    private static Result<EditReceipt> CompleteApply(
+    private static EditOutcome CompleteApply(
         List<FileOperation> completedOperations,
         ApplyFailure? failure,
         (ToolError Error, string Path)? cleanupFailure
@@ -137,7 +137,7 @@ internal sealed partial class WorkspaceEditService(WorkspacePaths paths)
         if (failure is not null)
         {
             return completedOperations.Count == 0
-                ? failure.Error
+                ? new EditRejected(failure.Error)
                 : new EditFailure(
                     failure.Error,
                     new EditReceipt(Applied: false, completedOperations),

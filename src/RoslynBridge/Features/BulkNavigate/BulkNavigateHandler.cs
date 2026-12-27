@@ -81,5 +81,9 @@ internal sealed class BulkNavigateHandler(
 
     // source and members resolve declarations themselves
     private static bool NeedsLocation(NavigateRequest query) =>
-        query is { Target: NamedSymbol, Action: not (LspAction.Source or LspAction.Members) };
+        query
+            is {
+                Target: NamedSymbol,
+                Action: not (NavigationAction.Source or NavigationAction.Members)
+            };
 }

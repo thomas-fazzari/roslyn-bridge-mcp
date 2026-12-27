@@ -20,7 +20,8 @@ internal sealed partial class RoslynConnection
         await RequestProjectContextsAsync(uri, cancellationToken) switch
         {
             ToolError { RpcCode: not null } => Array.Empty<ProjectContext>(),
-            var contexts => contexts,
+            ToolError error => error,
+            ProjectContext[] contexts => contexts,
         };
 
     /// <summary>

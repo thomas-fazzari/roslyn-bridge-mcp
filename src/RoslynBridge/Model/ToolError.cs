@@ -71,31 +71,22 @@ internal readonly union Result<T>(T, ToolError)
     /// </summary>
     public bool IsError([NotNullWhen(true)] out ToolError? error, [MaybeNullWhen(true)] out T value)
     {
-        if (this is ToolError toolError)
+        (error, value) = this switch
         {
-            (error, value) = (toolError, default);
-            return true;
-        }
-
-        (error, value) = (null, Value is T held ? held : default!);
-        return false;
+            ToolError failure => (failure, default(T)),
+            T held => (failure: null, held),
+            // LSP allows null. An empty result must never become zero or false.
+            null when default(T) is null => (failure: null, default),
+            null => throw new InvalidOperationException("The result holds no value."),
+        };
+        return error is not null;
     }
 
     public Result<TResult> Map<TResult>(Func<T, TResult> map) =>
-        this switch
-        {
-            ToolError error => error,
-            T value => map(value),
-            null => map(default!),
-        };
+        IsError(out var error, out var value) ? error : map(value);
 
     public Result<TResult> Bind<TResult>(Func<T, Result<TResult>> next) =>
-        this switch
-        {
-            ToolError error => error,
-            T value => next(value),
-            null => next(default!),
-        };
+        IsError(out var error, out var value) ? error : next(value);
 }
 
 internal static class ResultExtensions

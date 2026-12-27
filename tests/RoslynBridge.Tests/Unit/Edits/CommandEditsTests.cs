@@ -37,20 +37,17 @@ public sealed class CommandEditsTests : TempWorkspaceTests
 
         acknowledgement.Applied.Should().BeTrue();
         captureCalls.Should().Be(1);
-        commandEdits
-            .Failure.Should()
-            .BeOfType<EditFailure>()
-            .Which.Phase.Should()
-            .Be(EditApplicationPhase.Synchronize);
-        commandEdits.Result.FileCount.Should().Be(1);
-        commandEdits.Result.Operations[0].Path.Should().Be(SOURCE_FILE);
+        var failure = FailureOf(commandEdits);
+        failure.Phase.Should().Be(EditApplicationPhase.Synchronize);
+        failure.Receipt.FileCount.Should().Be(1);
+        failure.Receipt.Operations[0].Path.Should().Be(SOURCE_FILE);
         await AssertFileTextAsync(path, "class B {}");
 
         var rejected = await commandEdits.ApplyAsync(Edit(path, TextEdit(0, 6, 0, 7, "C")), TestCt);
 
         rejected.Applied.Should().BeFalse();
         await AssertFileTextAsync(path, "class B {}");
-        commandEdits.Result.Operations.Count.Should().Be(1);
+        FailureOf(commandEdits).Receipt.Operations.Count.Should().Be(1);
     }
 
     [Fact]
@@ -74,9 +71,10 @@ public sealed class CommandEditsTests : TempWorkspaceTests
 
         first.Applied.Should().BeTrue();
         second.Applied.Should().BeFalse();
-        commandEdits.Failure.Should().NotBeNull();
-        commandEdits.Result.FileCount.Should().Be(1);
-        commandEdits.Result.Operations.Count.Should().Be(1);
+        var failure = FailureOf(commandEdits);
+        failure.Phase.Should().Be(EditApplicationPhase.Command);
+        failure.Receipt.FileCount.Should().Be(1);
+        failure.Receipt.Operations.Count.Should().Be(1);
         await AssertFileTextAsync(path, "class B {}");
         File.Exists(Path.Combine(Root, "Missing.cs")).Should().BeFalse();
     }
@@ -131,7 +129,11 @@ public sealed class CommandEditsTests : TempWorkspaceTests
         (await first).Applied.Should().BeTrue();
         (await second).Applied.Should().BeTrue();
         captureCalls.Should().Be(2);
-        commandEdits.Result.Operations.Count.Should().Be(2);
+        Completed(commandEdits)
+            .Should()
+            .BeOfType<EditReceipt>()
+            .Which.Operations.Count.Should()
+            .Be(2);
         await AssertFileTextAsync(firstPath, "class Changed {}");
         await AssertFileTextAsync(secondPath, "class Changed {}");
     }
@@ -169,13 +171,10 @@ public sealed class CommandEditsTests : TempWorkspaceTests
         await commandEdits.StopAsync();
 
         // Stop waits for the callback's work, not for its task, which completes just after
-        commandEdits
-            .Failure.Should()
-            .BeOfType<EditFailure>()
-            .Which.Code.Should()
-            .Be(ErrorCodes.CANCELLED);
-        commandEdits.Result.Applied.Should().BeTrue();
-        commandEdits.Result.FileCount.Should().Be(1);
+        var failure = FailureOf(commandEdits);
+        failure.Code.Should().Be(ErrorCodes.CANCELLED);
+        failure.Receipt.Applied.Should().BeTrue();
+        failure.Receipt.FileCount.Should().Be(1);
         (await pending).Applied.Should().BeTrue();
         var rejected = await commandEdits.ApplyAsync(
             Edit(path, TextEdit(0, 6, 0, 7, "C")),
@@ -184,6 +183,12 @@ public sealed class CommandEditsTests : TempWorkspaceTests
         rejected.Applied.Should().BeFalse();
         await AssertFileTextAsync(path, "class B {}");
     }
+
+    private static object? Completed(CommandEdits commandEdits) =>
+        commandEdits.Complete((JsonElement?)null).Value;
+
+    private static EditFailure FailureOf(CommandEdits commandEdits) =>
+        Completed(commandEdits).Should().BeOfType<EditFailure>().Which;
 
     private WorkspaceEditService CreateService() => new(new WorkspacePaths(Root));
 

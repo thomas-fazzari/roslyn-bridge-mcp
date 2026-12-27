@@ -112,7 +112,7 @@ internal sealed class ExpressionHandler
             IPropertySymbol property => (property.Type, property.NullableAnnotation),
             IEventSymbol @event => (@event.Type, @event.NullableAnnotation),
             IMethodSymbol method => (method.ReturnType, method.ReturnNullableAnnotation),
-            _ => ((ITypeSymbol?)null, NullableAnnotation.None),
+            _ => (null, NullableAnnotation.None),
         };
         // A declaration starts with the flow state of its initializer
         var flowState = name.Parent
