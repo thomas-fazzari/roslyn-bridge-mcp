@@ -35,6 +35,7 @@ flowchart LR
 - `Model` has the small types that every folder uses, such as positions, paths and `ToolError`.
 - `Symbols`, `Workspace` and `Edits` contain the code that several features share.
 - `Lsp` runs Roslyn and its session. `Lsp/Protocol` contains the LSP records and the parsing of answers.
+- With `--allow-workspace`, `Routing` runs each call with the chosen workspace's services.
 - `Hosting` contains the entry point and the `setup` command.
 
 In the extension, `References`, `Calls`, `Expression`, `Unused` and `Edits` each contain the handlers of one question. `Inactive` searches inactive code for them, and `Roslyn` has the extensions of Roslyn types. The unit tests use the folder names of `src/RoslynBridge`.
@@ -49,11 +50,19 @@ In the extension, `References`, `Calls`, `Expression`, `Unused` and `Edits` each
 
 ## Calls and edits
 
-- One tool call runs at a time. Before a request, the session sends Roslyn the files that changed on disk. When the file watcher fails, it scans the whole workspace instead.
+- Each workspace runs one tool call at a time. Before a request, the session sends Roslyn the files that changed on disk. When the file watcher fails, it scans the whole workspace instead.
 - `lsp status` answers from state kept for the Roslyn process, without a Roslyn request. That state includes the project load errors and warnings that Roslyn logs.
 - An edit is computed against a snapshot of the workspace. The bridge refuses it when a file it touches or a project file changed since.
 - A failure after a write makes Roslyn reload the workspace from disk.
 - A proposal belongs to one Roslyn process. A reload or a restart makes it unknown.
+
+## Several workspaces
+
+- Without `--allow-workspace`, the bridge uses one workspace and skips `Routing`.
+- `WorkspacePool` uses `AddRoslynBridge` to build a service provider per workspace. Settings, the gate, the session, the watcher and proposals are singletons within that provider. The rest of the code sees only its own workspace.
+- `WorkspaceRouter` adds `workspace` to each tool schema. Its MCP SDK filter removes the argument and passes the workspace's service provider to the call.
+- `WorkspaceAccess` resolves all symbolic links before checking the path against the allowed directories.
+- Each call keeps its workspace open with a lease. If the pool is full and all workspaces are busy, calls to other workspaces wait.
 
 ## Roslyn extension
 

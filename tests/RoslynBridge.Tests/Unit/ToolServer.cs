@@ -2,11 +2,13 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using ModelContextProtocol.Client;
 using ModelContextProtocol.Protocol;
 using ModelContextProtocol.Server;
 using Nerdbank.Streams;
 using RoslynBridge.Lsp;
+using RoslynBridge.Routing;
 using RoslynBridge.Settings;
 using static RoslynBridge.Tests.Unit.TestHelpers;
 
@@ -33,26 +35,49 @@ internal sealed class ToolServer : IAsyncDisposable
 
     public McpClient Client { get; }
 
-    public static async Task<ToolServer> StartAsync(
+    public static Task<ToolServer> StartAsync(
         string root,
         RoslynSession session,
         CancellationToken cancellationToken
     )
     {
-        var (clientSide, serverSide) = FullDuplexStream.CreatePair();
-
         var collection = ToolClient.Services(
             root,
             session,
             Monitor(new BridgeOptions { WorkspaceRoot = root }),
             TimeProvider.System
         );
-        collection
-            .AddMcpServer()
-            .WithStreamServerTransport(serverSide, serverSide)
-            .WithRoslynTools();
+        var server = collection.AddMcpServer().WithRoslynTools();
+        return StartAsync(server, cancellationToken);
+    }
 
-        var services = collection.BuildServiceProvider();
+    /// <summary>
+    /// A server whose calls name their workspace.
+    /// </summary>
+    public static Task<ToolServer> StartAsync(
+        LaunchArguments arguments,
+        RoslynLauncher launcher,
+        TimeProvider time,
+        CancellationToken cancellationToken
+    )
+    {
+        var collection = new ServiceCollection().AddLogging();
+        var server = collection.AddRoslynMcpServer().WithWorkspaces(arguments);
+        collection
+            .Replace(ServiceDescriptor.Singleton(launcher))
+            .Replace(ServiceDescriptor.Singleton(time));
+        return StartAsync(server, cancellationToken);
+    }
+
+    private static async Task<ToolServer> StartAsync(
+        IMcpServerBuilder server,
+        CancellationToken cancellationToken
+    )
+    {
+        var (clientSide, serverSide) = FullDuplexStream.CreatePair();
+        server.WithStreamServerTransport(serverSide, serverSide);
+
+        var services = server.Services.BuildServiceProvider();
         var stop = new CancellationTokenSource();
         var running = services.GetRequiredService<McpServer>().RunAsync(stop.Token);
         var client = await McpClient.CreateAsync(

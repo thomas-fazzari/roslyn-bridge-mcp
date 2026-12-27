@@ -71,8 +71,10 @@ internal sealed class WorkspacePaths(string root)
     );
     private FrozenSet<string> _excluded = ExcludedDirectories;
 
-    public string Root { get; } =
-        OnDiskSpelling(Path.TrimEndingDirectorySeparator(Path.GetFullPath(root)));
+    public string Root { get; } = CanonicalRoot(root);
+
+    public static string CanonicalRoot(string path) =>
+        OnDiskSpelling(Path.TrimEndingDirectorySeparator(Path.GetFullPath(path)));
 
     public static bool IsCSharpFile(ReadOnlySpan<char> path) =>
         path.EndsWith(".cs", StringComparison.OrdinalIgnoreCase)

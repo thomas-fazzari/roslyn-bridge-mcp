@@ -4,6 +4,7 @@
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using RoslynBridge.Lsp;
+using RoslynBridge.Routing;
 using RoslynBridge.Settings;
 using RoslynBridge.Telemetry;
 
@@ -12,7 +13,7 @@ namespace RoslynBridge.Hosting;
 internal static class Program
 {
     private const string USAGE =
-        "roslyn-bridge-mcp [--workspace DIRECTORY] [--server EXECUTABLE] [--dotnet-root DIRECTORY] [--startup-timeout SECONDS] [--request-timeout SECONDS] [--exclude FOLDER]...\nroslyn-bridge-mcp setup";
+        "roslyn-bridge-mcp [--workspace DIRECTORY] [--server EXECUTABLE] [--dotnet-root DIRECTORY] [--startup-timeout SECONDS] [--request-timeout SECONDS] [--exclude FOLDER]... [--allow-workspace DIRECTORY]...\nroslyn-bridge-mcp setup";
 
     public static async Task Main(string[] args)
     {
@@ -45,6 +46,12 @@ internal static class Program
             return;
         }
 
+        if (arguments.AllowedWorkspaces.Count > 0)
+        {
+            await RunWorkspacesAsync(arguments);
+            return;
+        }
+
         SettingsMonitor settings;
         try
         {
@@ -58,9 +65,7 @@ internal static class Program
             return;
         }
 
-        var builder = Host.CreateEmptyApplicationBuilder(settings: null);
-        builder.Logging.AddStandardErrorConsole();
-        builder.AddTelemetry();
+        var builder = CreateBuilder();
         builder.Services.AddRoslynBridge(settings).AddRoslynMcpServer().WithStdioServerTransport();
 
         var host = builder.Build().StartTelemetry();
@@ -69,6 +74,23 @@ internal static class Program
             await host.Services.GetRequiredService<RoslynSession>().StartLoadingAsync();
 
         await host.RunAsync(CancellationToken.None);
+    }
+
+    private static async Task RunWorkspacesAsync(LaunchArguments arguments)
+    {
+        var builder = CreateBuilder();
+        builder.Services.AddRoslynMcpServer().WithWorkspaces(arguments).WithStdioServerTransport();
+
+        var host = builder.Build().StartTelemetry();
+        await host.Services.GetRequiredService<WorkspacePool>().PreloadAsync();
+        await host.RunAsync(CancellationToken.None);
+    }
+
+    private static HostApplicationBuilder CreateBuilder()
+    {
+        var builder = Host.CreateEmptyApplicationBuilder(settings: null);
+        builder.Logging.AddStandardErrorConsole();
+        return builder.AddTelemetry();
     }
 
     private static async Task FailAsync(string message)
