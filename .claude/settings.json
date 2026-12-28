@@ -1,0 +1,27 @@
+{
+  "$schema": "https://json.schemastore.org/claude-code-settings.json",
+  "hooks": {
+    "PostToolUse": [
+      {
+        "matcher": "Edit|Write",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "mise",
+            "args": [
+              "-C",
+              "${CLAUDE_PROJECT_DIR}",
+              "x",
+              "--",
+              "pwsh",
+              "-NoProfile",
+              "-File",
+              "eng/tasks/Format-EditedFile.ps1"
+            ],
+            "timeout": 30
+          }
+        ]
+      }
+    ]
+  }
+}

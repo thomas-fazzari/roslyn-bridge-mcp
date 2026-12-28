@@ -32,10 +32,12 @@
 !/.github/workflows/docs.yml
 !/.github/workflows/ci.yml
 !/.agents/
+!/.agents/hooks.json
 !/.agents/mcp.example.json
 !/.agents/skills/
 !/.agents/skills/**
 !/.claude/
+!/.claude/settings.json
 !/.claude/skills/
 !/.claude/skills/*
 
