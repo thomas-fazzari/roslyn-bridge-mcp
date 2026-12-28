@@ -1,0 +1,16 @@
+{
+  "format": {
+    "PostToolUse": [
+      {
+        "matcher": "write_file|edit_file",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "mise x -- pwsh -NoProfile -File ../eng/tasks/Format-EditedFile.ps1",
+            "timeout": 30
+          }
+        ]
+      }
+    ]
+  }
+}
