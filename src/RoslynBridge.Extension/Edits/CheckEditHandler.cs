@@ -14,8 +14,6 @@ namespace RoslynBridge.Extension;
 internal sealed class CheckEditHandler
     : IExtensionWorkspaceMessageHandler<CheckEditRequest, CheckEditResponse>
 {
-    private const string GENERATED = "generated";
-    private const string SOURCE = "source";
     private const string GLOBAL_USING = "global using";
 
     public async Task<CheckEditResponse> ExecuteAsync(
@@ -123,7 +121,7 @@ internal sealed class CheckEditHandler
                     await EditErrors.NewErrorsAsync(
                         [variant.Solution.GetDocument(id)!],
                         document,
-                        variant.Label,
+                        new InactiveCode(variant.Label),
                         cancellationToken
                     )
                 );
@@ -176,7 +174,7 @@ internal sealed class CheckEditHandler
                     await EditErrors.NewErrorsAsync(
                         BeforeDocuments(before, texts, document),
                         variant.Solution.GetDocument(document.Id)!,
-                        variant.Label,
+                        new InactiveCode(variant.Label),
                         cancellationToken
                     )
                 );
@@ -252,7 +250,7 @@ internal sealed class CheckEditHandler
                             await EditErrors.NewErrorsAsync(
                                 [before],
                                 document,
-                                GENERATED,
+                                new GeneratedCode(),
                                 cancellationToken
                             )
                         );
@@ -313,7 +311,12 @@ internal sealed class CheckEditHandler
             )
             {
                 errors.AddRange(
-                    await EditErrors.NewErrorsAsync([document], edited, SOURCE, cancellationToken)
+                    await EditErrors.NewErrorsAsync(
+                        [document],
+                        edited,
+                        new GeneratedCodeUse(),
+                        cancellationToken
+                    )
                 );
             }
         }

@@ -35,7 +35,7 @@ internal static class Concurrently
                 }
                 catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
                 {
-                    results[index] = new ToolError(
+                    results[index] = new PlainError(
                         ErrorCodes.TIMEOUT,
                         "The query did not finish before the request timeout."
                     );

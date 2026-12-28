@@ -51,9 +51,6 @@ internal sealed class SymbolLocator(
                 cancellationToken
             ),
             ResolvedAt resolved => resolved.Location,
-            DeclarationLine => throw new UnreachableException(
-                "Only source and members take a declaration line."
-            ),
         };
 
     public async Task<Result<DocumentPosition>> DocumentPositionAsync(
@@ -109,7 +106,7 @@ internal sealed class SymbolLocator(
         var nearest = await NearestSymbolHintAsync(uri, file, position, cancellationToken);
         return nearest.IsError(out var hintError, out var hint)
             ? hintError
-            : new ToolError(ErrorCodes.SYMBOL_NOT_FOUND, message + hint);
+            : new PlainError(ErrorCodes.SYMBOL_NOT_FOUND, message + hint);
     }
 
     private async Task<Result<SourceLocation>> LocateAtAsync(
@@ -121,7 +118,7 @@ internal sealed class SymbolLocator(
         if (paths.Resolve(at.File).IsError(out var error, out var file))
             return error;
 
-        var location = new SourceLocation(new LocationFile.Workspace(file), at.Position);
+        var location = new SourceLocation(new WorkspaceLocationFile(file), at.Position);
         return lookup.ToDeclaration
             ? await DeclarationOfAsync(location, cancellationToken)
             : location;
@@ -148,7 +145,7 @@ internal sealed class SymbolLocator(
         if (found.IsError(out var invalid, out var locations))
             return invalid;
 
-        return locations.Positions is [{ File: LocationFile.Workspace } declaration]
+        return locations.Positions is [{ File: WorkspaceLocationFile } declaration]
             ? declaration
             : location;
     }

@@ -108,22 +108,14 @@ internal sealed class EditedDocument(WorkspaceFilePath path, byte[]? original)
             return afterError;
 
         var preview = TextPreview.Create(before, after);
-        var kind = (Original, Content, CaseOnlyRename) switch
+        FileOperation operation = (Original, Content, CaseOnlyRename) switch
         {
-            (null, _, _) => FileChange.Create,
-            (_, null, _) => FileChange.Delete,
-            (_, _, true) => FileChange.Rename,
-            _ => FileChange.Change,
+            (null, _, _) => new FileCreated(Path.RelativePath),
+            (_, null, _) => new FileDeleted(Path.RelativePath),
+            (_, _, true) => new FileRenamed(OriginalPath.RelativePath, Path.RelativePath),
+            (_, _, false) => new FileChanged(Path.RelativePath),
         };
-        return new FilePreview(
-            new FileOperation(
-                Path.RelativePath,
-                kind,
-                CaseOnlyRename ? OriginalPath.RelativePath : null
-            ),
-            preview.Changes,
-            preview.Truncated
-        );
+        return new FilePreview(operation, preview.Changes, preview.Truncated);
     }
 
     public Result<IReadOnlyList<EditedFile>> EditedFiles()

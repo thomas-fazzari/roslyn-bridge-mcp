@@ -69,7 +69,7 @@ internal sealed class DiagnosticScanner(RoslynSession session)
             .Map(read =>
                 batch
                     .Zip(read, (file, report) =>
-                        new ScannedFile(file, report.Items ?? [], miscellaneous.Contains(file))
+                        new ScannedFile(file, report.Items, miscellaneous.Contains(file))
                     )
                     .ToList()
             );
@@ -108,27 +108,42 @@ internal sealed class DiagnosticScanner(RoslynSession session)
             );
         }
 
-        var codes = filter.Summary ? Summarize(found) : [];
-        var listed = filter.Summary ? [] : page.Slice(found);
+        var (listing, listed) = filter.Summary ? ListCodes(found, page) : ListFiles(found, page);
         return new DiagnosticReport(
             scanned.Count,
-            [
-                .. listed
+            listing,
+            found.Select(entry => entry.File).Distinct(StringComparer.Ordinal).Count(),
+            found.Count,
+            belowSeverity,
+            page.NextOffset(listed),
+            [.. scanned.Where(file => file.Miscellaneous).Select(file => file.Path.RelativePath)],
+            ids is not null
+        );
+    }
+
+    private static (DiagnosticListing Listing, int Total) ListFiles(
+        List<(string File, Diagnostic Diagnostic)> found,
+        Paging page
+    ) =>
+        (
+            new FileListing([
+                .. page.Slice(found)
                     .GroupBy(entry => entry.File, StringComparer.Ordinal)
                     .Select(group => new FileDiagnostics(
                         group.Key,
                         [.. group.Select(entry => entry.Diagnostic)]
                     )),
-            ],
-            [.. page.Slice(codes)],
-            found.Select(entry => entry.File).Distinct(StringComparer.Ordinal).Count(),
-            found.Count,
-            belowSeverity,
-            page.NextOffset(filter.Summary ? codes.Count : found.Count),
-            [.. scanned.Where(file => file.Miscellaneous).Select(file => file.Path.RelativePath)],
-            codes.Count,
-            ids is not null
+            ]),
+            found.Count
         );
+
+    private static (DiagnosticListing Listing, int Total) ListCodes(
+        List<(string File, Diagnostic Diagnostic)> found,
+        Paging page
+    )
+    {
+        var codes = Summarize(found);
+        return (new CodeListing([.. page.Slice(codes)], codes.Count), codes.Count);
     }
 
     private static List<CodeSummary> Summarize(List<(string File, Diagnostic Diagnostic)> found) =>

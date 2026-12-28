@@ -6,19 +6,8 @@ using RoslynBridge.Contracts;
 namespace RoslynBridge.Features.Server.Status;
 
 /// <param name="Server">Null when the bridge finds the server itself.</param>
-/// <param name="ProjectErrors">One "PATH: MESSAGE" entry per project.</param>
-/// <param name="ProjectWarnings">One "PATH: MESSAGE" entry per project.</param>
-/// <param name="WatcherFailure">Null while the file watcher works.</param>
-internal sealed record SessionStatus(
-    bool Running,
-    bool Loading,
-    string Workspace,
-    string? Server,
-    string? Progress = null,
-    ImmutableArray<string> ProjectErrors = default,
-    ImmutableArray<string> ProjectWarnings = default,
-    string? WatcherFailure = null
-) : ToolResult
+internal sealed record SessionStatus(SessionPhase Phase, string Workspace, string? Server)
+    : ToolResult
 {
     private const int MAXIMUM_ISSUE_LINES = 10;
     private const string PROJECT_ERROR_LABEL = "project not loaded";
@@ -26,21 +15,33 @@ internal sealed record SessionStatus(
 
     internal override void Write(StringBuilder text, int budget)
     {
+        var connection = Phase switch
+        {
+            InitializingPhase { Connection: var current } => current,
+            LoadedPhase { Connection: var current } => current,
+            StoppedPhase or LaunchingPhase or LoadFailedPhase => null,
+        };
         text.Append("running: ")
-            .Append(Running ? "true" : "false")
+            .Append(connection is { IsAlive: true } ? "true" : "false")
             .Append("\nloading: ")
-            .Append(Loading ? "true" : "false")
+            .Append(Phase is LaunchingPhase or InitializingPhase ? "true" : "false")
             .Append('\n');
-        if (Progress is { } progress)
+        if (Phase is InitializingPhase { Progress: { } progress })
             text.Append("progress: ").Append(progress).Append('\n');
+
+        if (Phase is LoadFailedPhase { Message: var message })
+            text.Append("load failed: ").Append(message).Append('\n');
 
         text.Append("workspace: ").Append(Workspace).Append('\n');
         if (Server is { } server)
             text.Append("server: ").Append(server).Append('\n');
 
-        AppendIssues(text, PROJECT_ERROR_LABEL, ProjectErrors);
-        AppendIssues(text, PROJECT_WARNING_LABEL, ProjectWarnings);
-        if (WatcherFailure is { } failure)
+        if (connection is null)
+            return;
+
+        AppendIssues(text, PROJECT_ERROR_LABEL, connection.ProjectErrors);
+        AppendIssues(text, PROJECT_WARNING_LABEL, connection.ProjectWarnings);
+        if (connection.WatcherFailure is { } failure)
         {
             text.Append("watcher failed (full rescan before each call): ")
                 .Append(failure)
@@ -50,9 +51,6 @@ internal sealed record SessionStatus(
 
     private static void AppendIssues(StringBuilder text, string label, ImmutableArray<string> lines)
     {
-        if (lines.IsDefaultOrEmpty)
-            return;
-
         foreach (var line in lines.Take(MAXIMUM_ISSUE_LINES))
         {
             text.Append(label).Append(": ").Append(line).Append('\n');

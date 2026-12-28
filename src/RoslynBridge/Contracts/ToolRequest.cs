@@ -40,15 +40,17 @@ internal closed record ToolRequest
 internal delegate string? FileResolver(string? file);
 
 /// <param name="Action">Names the call in logs and in proposals.</param>
+internal closed record CallPolicy(LspAction Action);
+
+internal sealed record DirectCall(LspAction Action) : CallPolicy(Action);
+
 /// <param name="MayRestart">Whether the call may restart Roslyn, so it gets the startup timeout as well.</param>
-/// <param name="Exclusive">Whether the call waits for the gate, runs under the timeout and resolves its files.</param>
-internal readonly record struct CallPolicy(
+internal sealed record QueuedCall(
     LspAction Action,
     ServerPreparation Server = ServerPreparation.StartAndSynchronize,
     bool MayRestart = false,
-    FileScope Files = FileScope.CSharp,
-    bool Exclusive = true
-);
+    FileScope Files = FileScope.CSharp
+) : CallPolicy(Action);
 
 /// <summary>
 /// What the bridge does with Roslyn before the call runs.

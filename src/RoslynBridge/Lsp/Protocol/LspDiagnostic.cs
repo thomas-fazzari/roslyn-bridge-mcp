@@ -17,9 +17,12 @@ internal sealed record LspDiagnostic(
             : null;
 }
 
-/// <param name="Kind">Full when the report lists the diagnostics, or unchanged when the result id is still valid.</param>
-internal sealed record LspDiagnosticReport(
-    string Kind,
-    string? ResultId = null,
-    LspDiagnostic[]? Items = null
-);
+[JsonPolymorphic(TypeDiscriminatorPropertyName = "kind")]
+[JsonDerivedType(typeof(FullReport), "full")]
+[JsonDerivedType(typeof(UnchangedReport), "unchanged")]
+internal closed record LspDiagnosticReport;
+
+internal sealed record FullReport(LspDiagnostic[] Items, string? ResultId = null)
+    : LspDiagnosticReport;
+
+internal sealed record UnchangedReport : LspDiagnosticReport;

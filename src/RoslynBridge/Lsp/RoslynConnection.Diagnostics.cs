@@ -8,16 +8,14 @@ namespace RoslynBridge.Lsp;
 
 internal sealed partial class RoslynConnection
 {
-    private const string UNCHANGED_REPORT = "unchanged";
-
-    private readonly ConcurrentDictionary<string, LspDiagnosticReport> _diagnosticReports = new(
+    private readonly ConcurrentDictionary<string, FullReport> _diagnosticReports = new(
         StringComparer.Ordinal
     );
 
     /// <summary>
     /// Returns the full report, reusing the previous one when Roslyn answers unchanged.
     /// </summary>
-    public async Task<Result<LspDiagnosticReport>> DiagnosticReportAsync(
+    public async Task<Result<FullReport>> DiagnosticReportAsync(
         string uri,
         CancellationToken cancellationToken
     )
@@ -39,17 +37,27 @@ internal sealed partial class RoslynConnection
         if (response.IsError(out var error, out var report))
             return error;
 
-        if (report is null)
-            return ToolError.InvalidLspData("Roslyn returned no diagnostic report.");
-
-        if (previous is not null && report.Kind is UNCHANGED_REPORT)
+        return report switch
         {
-            BridgeTelemetry.CountDiagnosticReport(reused: true);
-            return previous;
-        }
+            FullReport full => Remember(uri, full),
+            UnchangedReport when previous is not null => Reuse(previous),
+            UnchangedReport => ToolError.InvalidLspData(
+                "Roslyn returned an unchanged diagnostic report without a previous one."
+            ),
+            null => ToolError.InvalidLspData("Roslyn returned no diagnostic report."),
+        };
+    }
 
+    private FullReport Remember(string uri, FullReport report)
+    {
         BridgeTelemetry.CountDiagnosticReport(reused: false);
         _diagnosticReports[uri] = report;
         return report;
+    }
+
+    private static FullReport Reuse(FullReport previous)
+    {
+        BridgeTelemetry.CountDiagnosticReport(reused: true);
+        return previous;
     }
 }

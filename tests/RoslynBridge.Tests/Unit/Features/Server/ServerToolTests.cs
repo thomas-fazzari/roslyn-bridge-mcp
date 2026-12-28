@@ -88,6 +88,22 @@ public sealed class ServerToolTests : TempWorkspaceTests
     }
 
     [Fact]
+    public async Task StatusReportsTheErrorOfAFailedLoadAsync()
+    {
+        await using var session = CreateSession(Root, (_, _) =>
+            throw new IOException("No server here.\nMore.")
+        );
+        using var tool = CreateTool(Root, session);
+        (await tool.ExecuteAsync(SymbolQuery(), TestCt)).Should().BeError(ErrorCodes.IO);
+
+        var status = await tool.ExecuteAsync(new LspRequest { Action = LspAction.Status }, TestCt);
+
+        ResponseText(status)
+            .Should()
+            .StartWith("running: false\nloading: false\nload failed: No server here.\nworkspace: ");
+    }
+
+    [Fact]
     public async Task CanceledCallLeavesTheLoadForTheNextCallAsync()
     {
         var load = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);

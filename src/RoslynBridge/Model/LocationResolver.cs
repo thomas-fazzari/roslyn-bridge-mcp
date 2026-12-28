@@ -24,8 +24,8 @@ internal sealed class LocationResolver(WorkspacePaths paths)
         if (!_files.TryGetValue(uri, out var file))
         {
             file = paths.TryGetWorkspaceFile(uri, _listings) is { } found
-                ? new LocationFile.Workspace(found)
-                : new LocationFile.External(uri);
+                ? new WorkspaceLocationFile(found)
+                : new ExternalLocationFile(uri);
             _files.Add(uri, file);
         }
 

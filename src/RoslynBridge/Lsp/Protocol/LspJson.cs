@@ -11,6 +11,7 @@ internal static class LspJson
         DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
         RespectNullableAnnotations = true,
         RespectRequiredConstructorParameters = true,
+        AllowOutOfOrderMetadataProperties = true,
     };
 
     extension(JsonElement element)
@@ -69,7 +70,7 @@ internal static class LspJson
         {
             value = read();
         }
-        catch (JsonException exception)
+        catch (Exception exception) when (exception is JsonException or NotSupportedException)
         {
             return InvalidData(exception.Message);
         }

@@ -31,8 +31,8 @@ internal static class ResultText
     internal static string Error(ToolError error)
     {
         var text = new StringBuilder(ERROR_PREFIX).Append(error.Code);
-        if (error.RpcCode is { } code)
-            text.Append(CultureInfo.InvariantCulture, $" (LSP {code})");
+        if ((error is EditFailure { Cause: var cause } ? cause : error) is RpcError rpc)
+            text.Append(CultureInfo.InvariantCulture, $" (LSP {rpc.RpcCode})");
 
         // A failed edit caps its message to leave room for the receipt
         var message =
@@ -42,9 +42,12 @@ internal static class ResultText
                 ]
                 : error.Message;
         text.Append(": ").Append(OneLine(message)).Append('\n');
-        foreach (var candidate in error.Candidates ?? [])
+        if (error is SymbolError { Candidates: var candidates })
         {
-            AppendSymbol(text, candidate, indent: string.Empty);
+            foreach (var candidate in candidates)
+            {
+                AppendSymbol(text, candidate, indent: string.Empty);
+            }
         }
 
         if (error is EditFailure failure)
@@ -288,20 +291,30 @@ internal static class ResultText
     }
 
     internal static string OperationLine(FileOperation operation) =>
-        operation.OldPath is { } oldPath
-            ? $"{operation.Kind.Name} {oldPath} -> {operation.Path}\n"
-            : $"{operation.Kind.Name} {operation.Path}\n";
+        operation is FileRenamed renamed
+            ? $"{operation.Name} {renamed.OldPath} -> {renamed.Path}\n"
+            : $"{operation.Name} {operation.Path}\n";
 
     private static void AppendFailure(StringBuilder text, EditFailure failure)
     {
-        text.Append("failed step: ").Append(failure.Phase.ToString().ToLowerInvariant());
-        if (failure.FailedPath is { } path)
-            text.Append(", path ").Append(path);
-
-        if (failure.FailedOperation is { } operation)
-            text.Append(", operation ").Append(operation.Name);
-
-        text.Append('\n').Append(failure.Receipt.Render(MAXIMUM_RESPONSE_CHARACTERS - text.Length));
+        text.Append("failed step: ")
+            .Append(
+                failure.Step switch
+                {
+                    WriteStep { Operation: var operation } =>
+                        $"write, path {operation.Path}, operation {operation.Name}",
+                    CleanupStep { Path: var path } => $"cleanup, path {path}",
+                    CommandStep => "command",
+                    SynchronizeStep => "synchronize",
+                }
+            )
+            .Append('\n');
+        failure.Written.Write(
+            text,
+            failure.Applied ? "applied" : "partially applied",
+            "Roslyn not synchronized",
+            MAXIMUM_RESPONSE_CHARACTERS
+        );
     }
 
     private static IEnumerable<SourcePosition> LinePositions(SymbolItem symbol)

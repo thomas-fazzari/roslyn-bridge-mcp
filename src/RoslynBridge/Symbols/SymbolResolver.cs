@@ -78,7 +78,7 @@ internal sealed partial class SymbolResolver(RoslynSession session, WorkspacePat
             return await NotFoundAsync(text, requested, name, matches, cancellationToken);
 
         var advice = AmbiguityAdvice(symbols);
-        return new ToolError(
+        return new SymbolError(
             ErrorCodes.AMBIGUOUS_SYMBOL,
             symbols.Count > MAXIMUM_CANDIDATES
                 ? $"'{text}' matches {symbols.Count} symbols. The first {MAXIMUM_CANDIDATES} are listed. {advice}"
@@ -472,7 +472,7 @@ internal sealed partial class SymbolResolver(RoslynSession session, WorkspacePat
     }
 
     private static SourceLocation? DeclarationLocation(SymbolItem item) =>
-        item is { File: LocationFile.Workspace file, Position: { } position }
+        item is { File: WorkspaceLocationFile file, Position: { } position }
             ? new SourceLocation(file, position)
             : null;
 

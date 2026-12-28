@@ -14,8 +14,6 @@ namespace RoslynBridge.Extension;
 /// </summary>
 internal static class FrameworkErrors
 {
-    private const string PREFIX = "framework ";
-
     public static async Task<IReadOnlyList<BrokenCode>> FindAsync(
         Solution solution,
         IReadOnlyDictionary<string, SourceText?> texts,
@@ -49,7 +47,7 @@ internal static class FrameworkErrors
                             other.Project.Id == document.Project.Id
                         ),
                         document,
-                        PREFIX + FrameworkOf(document.Project),
+                        new FrameworkCode(FrameworkOf(document.Project)),
                         cancellationToken
                     )
                 );

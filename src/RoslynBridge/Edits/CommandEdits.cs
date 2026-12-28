@@ -18,7 +18,7 @@ internal sealed class CommandEdits(
         CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
     private readonly SemaphoreSlim _gate = new(1, 1);
     private readonly Lock _admission = new();
-    private readonly List<EditReceipt> _receipts = [];
+    private readonly List<FileOperation> _operations = [];
 
     // Roslyn's edit callbacks arrive outside the tool call, so their traces join the call that ran the command
     private readonly ActivityContext _call = Activity.Current?.Context ?? default;
@@ -27,11 +27,7 @@ internal sealed class CommandEdits(
     private TaskCompletionSource? _callbacksDrained;
     private int _activeCallbacks;
     private bool _accepting = true;
-    private bool _applied = true;
-
-    // The first error stops the callbacks, so at most one of these is set
-    private EditFailure? _failure;
-    private ToolError? _rejection;
+    private EditStop? _stop;
 
     /// <summary>
     /// Combines the answer of the command with the edits it made. Call it after <see cref="StopAsync"/>.
@@ -41,22 +37,26 @@ internal sealed class CommandEdits(
         var executeFailed = executed.IsError(out var executeError, out var commandResult);
         lock (_admission)
         {
-            var receipt = new EditReceipt(
-                _applied,
-                [.. _receipts.SelectMany(receipt => receipt.Operations)]
-            )
+            var written = new WrittenEdit(
+                [.. _operations],
+                executeFailed ? CommandNotExecuted.Instance : new CommandExecuted(Result: null)
+            );
+            return _stop switch
             {
-                Command = new CommandRun(!executeFailed),
-            };
-            if (_failure is not null)
-                return _failure with { Receipt = receipt };
-
-            if ((_rejection ?? executeError) is { } error)
-                return EditOutcome.Failed(receipt, EditApplicationPhase.Command, error);
-
-            return receipt with
-            {
-                Command = new CommandRun(Executed: true, commandResult),
+                EditFailure failure => failure with { Written = written },
+                EditRejected rejected => EditOutcome.Failed(
+                    rejected.Error,
+                    written,
+                    CommandStep.Instance,
+                    applied: false
+                ),
+                null when executeError is not null => EditOutcome.Failed(
+                    executeError,
+                    written,
+                    CommandStep.Instance,
+                    applied: true
+                ),
+                null => written with { Command = new CommandExecuted(commandResult) },
             };
         }
     }
@@ -145,22 +145,22 @@ internal sealed class CommandEdits(
         {
             EditRejected rejected => Reject(rejected.Error),
             EditFailure failure => RecordFailure(failure),
-            EditReceipt written => await CaptureAsync(written, token),
+            WrittenEdit written => await CaptureAsync(written, token),
         };
     }
 
     private ApplyWorkspaceEditResult RecordFailure(EditFailure failure)
     {
-        RecordReceipt(failure.Receipt);
+        Record(failure.Written);
         return Fail(failure);
     }
 
     private async Task<ApplyWorkspaceEditResult> CaptureAsync(
-        EditReceipt written,
+        WrittenEdit written,
         CancellationToken token
     )
     {
-        RecordReceipt(written);
+        Record(written);
         if (
             (await capture(token).OrCancelledAsync()).IsError(
                 out var captureError,
@@ -168,7 +168,9 @@ internal sealed class CommandEdits(
             )
         )
         {
-            return Fail(new EditFailure(captureError, written, EditApplicationPhase.Synchronize));
+            return Fail(
+                new EditFailure(captureError, written, SynchronizeStep.Instance, applied: true)
+            );
         }
 
         _snapshot = snapshot;
@@ -210,44 +212,39 @@ internal sealed class CommandEdits(
         }
     }
 
-    private void RecordReceipt(EditReceipt receipt)
+    private void Record(WrittenEdit written)
     {
         lock (_admission)
         {
-            _receipts.Add(receipt);
+            _operations.AddRange(written.Operations);
         }
     }
 
-    private ApplyWorkspaceEditResult Reject(ToolError error)
+    private ApplyWorkspaceEditResult Reject(ToolError error) =>
+        Stop(new EditRejected(error), applied: false);
+
+    private ApplyWorkspaceEditResult Fail(EditFailure failure) => Stop(failure, failure.Applied);
+
+    private ApplyWorkspaceEditResult Stop(EditStop stop, bool applied)
     {
         lock (_admission)
         {
-            if (_failure is null)
-                _rejection ??= error;
-
-            return Stopped(applied: false);
+            _stop ??= stop;
+            _accepting = false;
+            return new ApplyWorkspaceEditResult(applied, _stop.Value.Message);
         }
-    }
-
-    private ApplyWorkspaceEditResult Fail(EditFailure failure)
-    {
-        lock (_admission)
-        {
-            if (_rejection is null)
-                _failure ??= failure;
-
-            return Stopped(failure.Receipt.Applied);
-        }
-    }
-
-    // Callers hold the lock
-    private ApplyWorkspaceEditResult Stopped(bool applied)
-    {
-        _applied &= applied;
-        _accepting = false;
-        return new ApplyWorkspaceEditResult(applied, (_failure ?? _rejection)?.Message);
     }
 
     private static ApplyWorkspaceEditResult RejectedResponse() =>
         new(Applied: false, "The workspace edit callback is no longer accepting edits.");
+
+    private readonly union EditStop(EditRejected, EditFailure)
+    {
+        public string Message =>
+            this switch
+            {
+                EditRejected rejected => rejected.Error.Message,
+                EditFailure failure => failure.Message,
+            };
+    }
 }

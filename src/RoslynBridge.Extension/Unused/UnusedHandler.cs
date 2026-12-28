@@ -343,7 +343,7 @@ internal sealed class UnusedHandler
         CancellationToken cancellationToken
     )
     {
-        var found = new List<(int Index, CallItem Item)>();
+        var found = new List<(int Index, SymbolEntry Item)>();
         for (var index = 0; index < candidates.Count; index++)
         {
             if (
@@ -357,9 +357,9 @@ internal sealed class UnusedHandler
         }
 
         var reported = found
-            .OrderBy(entry => entry.Item.Uri, StringComparer.Ordinal)
-            .ThenBy(entry => entry.Item.SelectionRange?.Start.Line)
-            .ThenBy(entry => entry.Item.SelectionRange?.Start.Character)
+            .OrderBy(entry => entry.Item.Location?.Uri, StringComparer.Ordinal)
+            .ThenBy(entry => entry.Item.Location?.Range.Start.Line)
+            .ThenBy(entry => entry.Item.Location?.Range.Start.Character)
             .ToList();
         var positions = reported
             .Select((entry, position) => (entry.Index, position))

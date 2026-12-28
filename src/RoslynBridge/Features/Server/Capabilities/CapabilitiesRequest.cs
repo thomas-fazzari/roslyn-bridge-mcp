@@ -7,5 +7,5 @@ namespace RoslynBridge.Features.Server.Capabilities;
 
 internal sealed record CapabilitiesRequest : ToolRequest
 {
-    public override CallPolicy Policy => new(LspAction.Capabilities);
+    public override CallPolicy Policy => new QueuedCall(LspAction.Capabilities);
 }

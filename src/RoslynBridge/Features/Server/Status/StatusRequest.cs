@@ -7,6 +7,5 @@ namespace RoslynBridge.Features.Server.Status;
 
 internal sealed record StatusRequest : ToolRequest
 {
-    public override CallPolicy Policy =>
-        new(LspAction.Status, ServerPreparation.None, Exclusive: false);
+    public override CallPolicy Policy => new DirectCall(LspAction.Status);
 }

@@ -5,15 +5,8 @@ using RoslynBridge.Contracts;
 
 namespace RoslynBridge.Features.Edit.CodeActions;
 
-/// <param name="ActionIndex">Picks an action from the listing at once.</param>
-/// <param name="All">Also lists the suppress and configure actions.</param>
-internal sealed record CodeActionsRequest(
-    CodeActionScope Scope,
-    int? ActionIndex,
-    bool All,
-    bool Apply,
-    Paging Page
-) : EditRequest(Apply, Page)
+internal sealed record CodeActionsRequest(CodeActionScope Scope, CodeActionStep Step, Paging Page)
+    : EditRequest(Step is ChooseAction { Apply: true }, Page)
 {
     public override LspAction Action => LspAction.CodeActions;
 
@@ -23,15 +16,18 @@ internal sealed record CodeActionsRequest(
         bool all,
         bool apply,
         Paging page
-    ) =>
-        scope switch
-        {
-            ToolError error => error,
-            _ when apply && actionIndex is null => ToolError.InvalidRequest(
-                "Choose actionIndex before applying a code action."
-            ),
-            CodeActionScope found => new CodeActionsRequest(found, actionIndex, all, apply, page),
-        };
+    )
+    {
+        if (scope.IsError(out var error, out var found))
+            return error;
+
+        if (actionIndex is { } index)
+            return new CodeActionsRequest(found, new ChooseAction(index, apply), page);
+
+        return apply
+            ? ToolError.InvalidRequest("Choose actionIndex before applying a code action.")
+            : new CodeActionsRequest(found, new ListActions(all), page);
+    }
 
     public override CodeActionsRequest WithFiles(FileResolver resolve) =>
         this with
@@ -40,10 +36,17 @@ internal sealed record CodeActionsRequest(
         };
 }
 
+internal readonly union CodeActionStep(ListActions, ChooseAction);
+
+/// <param name="All">Also lists the suppress and configure actions.</param>
+internal sealed record ListActions(bool All);
+
+internal sealed record ChooseAction(int Index, bool Apply);
+
 /// <summary>
 /// Where the listed code actions apply.
 /// </summary>
-internal closed record CodeActionScope
+internal readonly union CodeActionScope(Selection, DiagnosticFixes)
 {
     /// <summary>
     /// The fixes of <paramref name="diagnostic"/>, or else a selection from the target to the optional end.
@@ -63,7 +66,7 @@ internal closed record CodeActionScope
             return
                 (symbol, file, line, character, endLine, endCharacter)
                     is (null, { } path, null or > 0, null, null, null)
-                ? new DiagnosticFixes(diagnostic, path, line)
+                ? (CodeActionScope)new DiagnosticFixes(diagnostic, path, line)
                 : ToolError.InvalidRequest(
                     "Pass diagnostic with a file and an optional line, without a symbol or character."
                 );
@@ -74,7 +77,7 @@ internal closed record CodeActionScope
             ? error
             : (start, endLine, endCharacter) switch
             {
-                (_, null, null) => new Selection(start, End: null),
+                (_, null, null) => (CodeActionScope)new Selection(start, End: null),
                 (NamedSymbol, _, _) => ToolError.InvalidRequest(
                     "A selection end needs a file with a line and character, not a symbol."
                 ),
@@ -83,7 +86,7 @@ internal closed record CodeActionScope
                 ),
                 (SymbolAt { Position: var first } at, int last and > 0, int column and > 0)
                     when (last, column).CompareTo((first.Line, first.Character)) >= 0 =>
-                    new Selection(at, new SourcePosition(last, column)),
+                    (CodeActionScope)new Selection(at, new SourcePosition(last, column)),
                 _ => ToolError.InvalidRequest("The selection end must follow its start."),
             };
     }
@@ -97,7 +100,7 @@ internal closed record CodeActionScope
 }
 
 /// <param name="End">The one-based end of the selection, which is the start without one.</param>
-internal sealed record Selection(SymbolTarget Start, SourcePosition? End) : CodeActionScope;
+internal sealed record Selection(SymbolTarget Start, SourcePosition? End);
 
 /// <param name="Line">Picks the first occurrence on this one-based line instead of in the file.</param>
-internal sealed record DiagnosticFixes(string Code, string File, int? Line) : CodeActionScope;
+internal sealed record DiagnosticFixes(string Code, string File, int? Line);

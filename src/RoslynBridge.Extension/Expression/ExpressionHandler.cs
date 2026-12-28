@@ -24,13 +24,6 @@ internal sealed class ExpressionHandler
     private const int MAXIMUM_DOCUMENTATION_CHARACTERS = 400;
     private const string ELLIPSIS = "...";
 
-    private static readonly ExpressionResponse _notFound = new(
-        Found: false,
-        Text: string.Empty,
-        Kind: string.Empty,
-        Declaration: false
-    );
-
     public async Task<ExpressionResponse> ExecuteAsync(
         PositionRequest message,
         ExtensionDocumentMessageContext context,
@@ -43,7 +36,7 @@ internal sealed class ExpressionHandler
             cancellationToken
         );
         if (target is not (var document, var position))
-            return _notFound;
+            return new ExpressionNotFound();
 
         if (
             await document.GetSyntaxRootAsync(cancellationToken) is not { } root
@@ -51,7 +44,7 @@ internal sealed class ExpressionHandler
             || TokenAt(root, position) is not { } token
         )
         {
-            return _notFound;
+            return new ExpressionNotFound();
         }
 
         if (
@@ -65,10 +58,10 @@ internal sealed class ExpressionHandler
 
         return ExpressionAt(token) is { } expression
             ? DescribeExpression(model, expression, context.Solution, cancellationToken)
-            : _notFound;
+            : new ExpressionNotFound();
     }
 
-    private static ExpressionResponse DescribeExpression(
+    private static DescribedUse DescribeExpression(
         SemanticModel model,
         ExpressionSyntax expression,
         Solution solution,
@@ -79,26 +72,22 @@ internal sealed class ExpressionHandler
         var type = TypeText(info.Type, info.Nullability.Annotation);
         var convertedType = TypeText(info.ConvertedType, info.ConvertedNullability.Annotation);
         var constant = model.GetConstantValue(expression, cancellationToken);
-        var facts = new ExpressionResponse(
-            Found: true,
-            Text: Truncated(Collapsed(expression.ToString()), MAXIMUM_TEXT_CHARACTERS),
-            Kind: expression.Kind().ToString(),
-            Declaration: false,
-            Type: type,
-            ConvertedType: string.Equals(convertedType, type, StringComparison.Ordinal)
-                ? null
-                : convertedType,
-            Nullability: NullabilityText(info.Nullability.Annotation, info.Nullability.FlowState),
-            Conversion: ConversionText(model, expression, info.ConvertedType, cancellationToken),
-            Constant: constant.HasValue ? ConstantText(constant.Value) : null
-        );
         var symbolInfo = model.GetSymbolInfo(expression, cancellationToken);
-        return symbolInfo.Symbol is { } symbol
-            ? WithSymbol(facts, symbol, solution, cancellationToken)
-            : WithCandidates(facts, symbolInfo, solution, cancellationToken);
+        return new DescribedUse(
+            Truncated(Collapsed(expression.ToString()), MAXIMUM_TEXT_CHARACTERS),
+            expression.Kind().ToString(),
+            type,
+            NullabilityText(info.Nullability.Annotation, info.Nullability.FlowState),
+            constant.HasValue ? ConstantText(constant.Value) : null,
+            string.Equals(convertedType, type, StringComparison.Ordinal) ? null : convertedType,
+            ConversionText(model, expression, info.ConvertedType, cancellationToken),
+            symbolInfo.Symbol is { } symbol
+                ? Bound(symbol, solution, cancellationToken)
+                : WithoutSymbol(symbolInfo, solution, cancellationToken)
+        );
     }
 
-    private static ExpressionResponse DescribeDeclaration(
+    private static DescribedDeclaration DescribeDeclaration(
         SemanticModel model,
         SyntaxToken name,
         ISymbol symbol,
@@ -127,64 +116,53 @@ internal sealed class ExpressionHandler
             IFieldSymbol { HasConstantValue: true } field => ConstantText(field.ConstantValue),
             _ => null,
         };
-        return WithSymbol(
-            new ExpressionResponse(
-                Found: true,
-                Text: name.ValueText,
-                Kind: name.Parent!.Kind().ToString(),
-                Declaration: true,
-                Type: TypeText(type, annotation),
-                Nullability: NullabilityText(annotation, flowState),
-                Constant: constant
-            ),
-            symbol,
-            solution,
-            cancellationToken
+        return new DescribedDeclaration(
+            name.ValueText,
+            name.Parent!.Kind().ToString(),
+            TypeText(type, annotation),
+            NullabilityText(annotation, flowState),
+            constant,
+            Bound(symbol, solution, cancellationToken)
         );
     }
 
-    private static ExpressionResponse WithSymbol(
-        ExpressionResponse facts,
+    private static BoundExpression Bound(
         ISymbol symbol,
         Solution solution,
         CancellationToken cancellationToken
     )
     {
         var definition = Definition(symbol);
-        return facts with
-        {
-            Symbol = Item(definition, solution, cancellationToken),
-            Instantiation = SymbolEqualityComparer.Default.Equals(symbol, definition)
+        return new BoundExpression(
+            Item(definition, solution, cancellationToken),
+            SymbolEqualityComparer.Default.Equals(symbol, definition)
                 ? null
                 : symbol.ToDisplayString(SymbolDisplayFormat.CSharpErrorMessageFormat),
-            Documentation = Summary(definition, cancellationToken),
-        };
+            Summary(definition, cancellationToken)
+        );
     }
 
     // Roslyn does not order the candidates, so file and position order keeps the answer stable
-    private static ExpressionResponse WithCandidates(
-        ExpressionResponse facts,
+    private static ExpressionBinding WithoutSymbol(
         SymbolInfo info,
         Solution solution,
         CancellationToken cancellationToken
     ) =>
         info.CandidateReason is CandidateReason.None
-            ? facts
-            : facts with
-            {
-                UnboundReason = info.CandidateReason.ToString(),
-                Candidates =
+            ? new SymbolFreeExpression()
+            : new UnboundExpression(
+                info.CandidateReason.ToString(),
                 [
                     .. info
                         .CandidateSymbols.Select(candidate =>
                             Item(Definition(candidate), solution, cancellationToken)
                         )
-                        .OrderBy(item => item.Uri, StringComparer.Ordinal)
-                        .ThenBy(item => item.SelectionRange?.Start.Line)
-                        .ThenBy(item => item.SelectionRange?.Start.Character)
+                        .OrderBy(item => item.Location?.Uri, StringComparer.Ordinal)
+                        .ThenBy(item => item.Location?.Range.Start.Line)
+                        .ThenBy(item => item.Location?.Range.Start.Character)
                         .ThenBy(item => item.Name, StringComparer.Ordinal),
-                ],
-            };
+                ]
+            );
 
     // The declaration that a name finds, with an extension method in its static form
     private static ISymbol Definition(ISymbol symbol) =>
@@ -193,7 +171,7 @@ internal sealed class ExpressionHandler
             : symbol.OriginalDefinition;
 
     // A source-generated tree has a path relative to its generator, so its symbols have no position
-    private static ExpressionSymbol Item(
+    private static SymbolEntry Item(
         ISymbol symbol,
         Solution solution,
         CancellationToken cancellationToken
@@ -201,13 +179,8 @@ internal sealed class ExpressionHandler
         symbol.DeclaringSyntaxReferences.FirstOrDefault() is { } first
         && !solution.IsGenerated(first)
         && symbol.ToDeclarationItem(ImmutableHashSet<string>.Empty, cancellationToken) is { } item
-            ? new ExpressionSymbol(item.Name, item.Kind, item.Uri, item.SelectionRange)
-            : new ExpressionSymbol(
-                symbol.MemberName,
-                symbol.LspKind,
-                Uri: null,
-                SelectionRange: null
-            );
+            ? item
+            : CallItems.CreateUnlocated(symbol);
 
     // A cursor right after a name means that name, also before a punctuation mark as in Step|;
     private static SyntaxToken? TokenAt(SyntaxNode root, int position)

@@ -121,7 +121,8 @@ internal sealed partial class RoslynRpc(
                     await WithStderrAsync("Roslyn exited during initialization.", cancellationToken)
                 );
             }
-            catch (Exception exception) when (exception is RemoteRpcException or JsonException)
+            catch (Exception exception)
+                when (exception is RemoteRpcException or JsonException or NotSupportedException)
             {
                 return ProtocolError(exception);
             }
@@ -210,15 +211,14 @@ internal sealed partial class RoslynRpc(
         // StreamJsonRpc turns a RequestCancelled answer into a cancellation of the call
         catch (OperationCanceledException) when (!timeout.IsCancellationRequested)
         {
-            return new ToolError(
-                ErrorCodes.LSP,
+            return new RpcError(
                 $"Roslyn cancelled request '{method}'.",
-                RpcCode: LspErrorCodes.REQUEST_CANCELLED
+                LspErrorCodes.REQUEST_CANCELLED
             );
         }
         catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
         {
-            return new ToolError(
+            return new PlainError(
                 ErrorCodes.TIMEOUT,
                 $"Roslyn request '{method}' exceeded the request timeout."
             );
@@ -231,7 +231,8 @@ internal sealed partial class RoslynRpc(
                 await WithStderrAsync($"Roslyn exited during '{method}'.", cancellationToken)
             );
         }
-        catch (Exception exception) when (exception is RemoteRpcException or JsonException)
+        catch (Exception exception)
+            when (exception is RemoteRpcException or JsonException or NotSupportedException)
         {
             return ProtocolError(exception);
         }
@@ -240,7 +241,7 @@ internal sealed partial class RoslynRpc(
     // A connection loss is also a RemoteRpcException, callers catch it first
     private static ToolError ProtocolError(Exception exception) =>
         exception is RemoteInvocationException remote
-            ? new ToolError(ErrorCodes.LSP, remote.Message, RpcCode: remote.ErrorCode)
+            ? new RpcError(remote.Message, (int)remote.ErrorCode)
             : ToolError.InvalidLspData(exception.Message);
 
     private async Task<string> WithStderrAsync(string message, CancellationToken cancellationToken)

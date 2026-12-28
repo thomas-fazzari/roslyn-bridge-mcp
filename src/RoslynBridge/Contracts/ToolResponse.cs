@@ -21,7 +21,7 @@ internal static class ToolResponse
                 heading + result.Render(ResultText.MAXIMUM_RESPONSE_CHARACTERS - heading.Length);
             return text.Length <= ResultText.MAXIMUM_RESPONSE_CHARACTERS || result.MustDeliver
                 ? Text(text, isError: false)
-                : new ToolError(
+                : new PlainError(
                     ErrorCodes.RESULT_TOO_LARGE,
                     $"The result exceeds {ResultText.MAXIMUM_RESPONSE_CHARACTERS} characters. Narrow the query or lower limit."
                 ).ToResponse();

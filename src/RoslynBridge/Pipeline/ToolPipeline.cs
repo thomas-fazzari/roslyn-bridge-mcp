@@ -19,7 +19,7 @@ internal sealed partial class ToolPipeline(
     ILogger<ToolPipeline> logger
 ) : IDisposable
 {
-    private static readonly ToolError _timedOut = new(
+    private static readonly PlainError _timedOut = new(
         ErrorCodes.TIMEOUT,
         "The LSP operation timed out. No successful result is available."
     );
@@ -53,16 +53,40 @@ internal sealed partial class ToolPipeline(
         if (request.Validate() is ToolError invalid)
             return invalid.ToResponse();
 
-        var policy = request.Policy;
-        // status answers while another call holds the gate
-        if (!policy.Exclusive)
+        return request.Policy switch
         {
-            var answer = await handler.HandleAsync(request, cancellationToken);
-            return answer.IsError(out var failure, out var value)
-                ? ReportFailure(policy.Action, failure, cancellationToken)
-                : value.ToResponse();
-        }
+            // status answers while another call holds the gate
+            DirectCall direct => await RunDirectAsync(handler, request, direct, cancellationToken),
+            QueuedCall queued => await RunQueuedAsync(handler, request, queued, cancellationToken),
+        };
+    }
 
+    public void Dispose() => _gate.Dispose();
+
+    private async Task<CallToolResult> RunDirectAsync<TRequest, TResult>(
+        IToolHandler<TRequest, TResult> handler,
+        TRequest request,
+        DirectCall policy,
+        CancellationToken cancellationToken
+    )
+        where TRequest : ToolRequest
+        where TResult : ToolResult
+    {
+        var answer = await handler.HandleAsync(request, cancellationToken);
+        return answer.IsError(out var error, out var value)
+            ? ReportFailure(policy.Action, error, cancellationToken)
+            : value.ToResponse();
+    }
+
+    private async Task<CallToolResult> RunQueuedAsync<TRequest, TResult>(
+        IToolHandler<TRequest, TResult> handler,
+        TRequest request,
+        QueuedCall policy,
+        CancellationToken cancellationToken
+    )
+        where TRequest : ToolRequest
+        where TResult : ToolResult
+    {
         var queued = time.GetTimestamp();
         await _gate.WaitAsync(cancellationToken);
         var started = time.GetTimestamp();
@@ -79,13 +103,14 @@ internal sealed partial class ToolPipeline(
                 cancellationToken,
                 deadline.Token
             );
-            var resolution = await ResolveFilesAsync(request, timeout.Token);
+            var resolution = await ResolveFilesAsync(request, policy.Files, timeout.Token);
             if (resolution.IsError(out var fileError, out var resolved))
                 return fileError.ToResponse();
 
             var dispatched = await DispatchAsync(
                 handler,
                 (TRequest)resolved.Request,
+                policy.Server,
                 timeout.Token
             );
             if (dispatched.IsError(out var error, out var result))
@@ -108,8 +133,6 @@ internal sealed partial class ToolPipeline(
             _gate.Release();
         }
     }
-
-    public void Dispose() => _gate.Dispose();
 
     private CallToolResult ReportFailure(
         LspAction action,
@@ -143,12 +166,13 @@ internal sealed partial class ToolPipeline(
     private async Task<Result<TResult>> DispatchAsync<TRequest, TResult>(
         IToolHandler<TRequest, TResult> handler,
         TRequest request,
+        ServerPreparation preparation,
         CancellationToken cancellationToken
     )
         where TRequest : ToolRequest
         where TResult : ToolResult
     {
-        var prepared = await PrepareServerAsync(request.Policy.Server, cancellationToken);
+        var prepared = await PrepareServerAsync(preparation, cancellationToken);
         return prepared is ToolError prepareError
             ? prepareError
             : await handler.HandleAsync(request, cancellationToken);

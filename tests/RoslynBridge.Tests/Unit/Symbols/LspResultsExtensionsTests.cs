@@ -112,7 +112,7 @@ public sealed class LspResultsExtensionsTests
             .Files.Should()
             .ContainSingle()
             .Which.File.Should()
-            .Be(new LocationFile.External(value));
+            .Be((LocationFile)new ExternalLocationFile(value));
     }
 
     [Fact]
@@ -258,7 +258,7 @@ public sealed class LspResultsExtensionsTests
                 new SymbolItem("Greeter", "class")
                 {
                     Container = "Application",
-                    File = new LocationFile.Workspace(
+                    File = new WorkspaceLocationFile(
                         TestHelpers.Resolved(_paths.Root, "Application/Greeter.cs")
                     ),
                     Position = new(6, 22),
@@ -280,10 +280,10 @@ public sealed class LspResultsExtensionsTests
             )
         );
 
-        var result = ReadCalls(calls).ToRelatedSymbols(Paging.Default);
+        var result = ReadCalls(calls).ToPage(Paging.Default);
 
         var item = result.Items.Should().ContainSingle().Which;
-        item.File!.Text.Should().Be("Consumer.cs");
+        item.File!.Value.Text.Should().Be("Consumer.cs");
         item.Position.Should().Be(new SourcePosition(7, 26));
         item.Calls.Should().Equal(new SourcePosition(7, 59), new SourcePosition(8, 3));
     }
@@ -297,13 +297,13 @@ public sealed class LspResultsExtensionsTests
             IncomingCall("Caller2", WorkspacePath("Consumer.cs"), 2, 4, Range(2, 8))
         );
 
-        var all = ReadCalls(calls).ToRelatedSymbols(Paging.Default);
-        var page = ReadCalls(calls).ToRelatedSymbols(new Paging(1, 1));
+        var all = ReadCalls(calls).ToPage(Paging.Default);
+        var page = ReadCalls(calls).ToPage(new Paging(1, 1));
 
-        all.Items.Select(item => (item.File!.Text, item.Position!.Value.Line))
+        all.Items.Select(item => (item.File!.Value.Text, item.Position!.Value.Line))
             .Should()
             .Equal(("Another.cs", 21), ("Consumer.cs", 3), ("Consumer.cs", 10));
-        page.Items.Should().ContainSingle().Which.File!.Text.Should().Be("Consumer.cs");
+        page.Items.Should().ContainSingle().Which.File!.Value.Text.Should().Be("Consumer.cs");
         page.Items[0].Position!.Value.Line.Should().Be(3);
         page.NextOffset.Should().Be(2);
     }
@@ -315,7 +315,7 @@ public sealed class LspResultsExtensionsTests
         symbols.Element().Read<LspSymbol[]>().Succeeded();
 
     private static List<SymbolItem> ReadCalls(JsonArray calls) =>
-        calls.Element().Read<LspCall[]>().Succeeded().ToRelatedItems(_paths).Succeeded();
+        calls.Element().Read<LspIncomingCall[]>().Succeeded().ToRelatedItems(_paths);
 
     private static JsonArray SampleSymbols() =>
         [

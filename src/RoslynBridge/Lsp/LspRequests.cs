@@ -129,21 +129,21 @@ internal static class LspRequests
                 cancellationToken
             );
 
-        public Task<Result<LspCall[]>> IncomingCallsAsync(
+        public Task<Result<LspIncomingCall[]>> IncomingCallsAsync(
             HierarchyItem item,
             CancellationToken cancellationToken
         ) =>
-            connection.ArrayAsync<LspCall>(
+            connection.ArrayAsync<LspIncomingCall>(
                 LspMethods.CALL_HIERARCHY_INCOMING_CALLS,
                 LspParameters.Item(item),
                 cancellationToken
             );
 
-        public Task<Result<LspCall[]>> OutgoingCallsAsync(
+        public Task<Result<LspOutgoingCall[]>> OutgoingCallsAsync(
             HierarchyItem item,
             CancellationToken cancellationToken
         ) =>
-            connection.ArrayAsync<LspCall>(
+            connection.ArrayAsync<LspOutgoingCall>(
                 LspMethods.CALL_HIERARCHY_OUTGOING_CALLS,
                 LspParameters.Item(item),
                 cancellationToken

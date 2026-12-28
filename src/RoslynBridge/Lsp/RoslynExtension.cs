@@ -60,18 +60,18 @@ internal sealed partial class RoslynExtension(RoslynRpc rpc, ILogger logger)
     /// <summary>
     /// Finds callers inside Roslyn, with the calls through base and interface members.
     /// </summary>
-    public Task<ExtensionLookup<ExtensionCalls>> FindCallersAsync(
+    public Task<ExtensionLookup<ExtensionCallers>> FindCallersAsync(
         DocumentPosition position,
         CancellationToken cancellationToken
-    ) => DispatchWithFallbackAsync<ExtensionCalls>(CALLERS_MESSAGE, position, cancellationToken);
+    ) => DispatchWithFallbackAsync<ExtensionCallers>(CALLERS_MESSAGE, position, cancellationToken);
 
     /// <summary>
     /// Finds callees inside Roslyn, with the calls that the compiler inserts without call syntax.
     /// </summary>
-    public Task<ExtensionLookup<ExtensionCalls>> FindCalleesAsync(
+    public Task<ExtensionLookup<ExtensionCallees>> FindCalleesAsync(
         DocumentPosition position,
         CancellationToken cancellationToken
-    ) => DispatchWithFallbackAsync<ExtensionCalls>(CALLEES_MESSAGE, position, cancellationToken);
+    ) => DispatchWithFallbackAsync<ExtensionCallees>(CALLEES_MESSAGE, position, cancellationToken);
 
     /// <summary>
     /// Reads the compiler facts of the expression or declared name at a position. It has no LSP fallback.
@@ -165,14 +165,14 @@ internal sealed partial class RoslynExtension(RoslynRpc rpc, ILogger logger)
         );
         if (searched.IsError(out var error, out var result))
         {
-            return error switch
+            if (error.IsRoslynCancellation)
             {
-                _ when error.IsRoslynCancellation => ToolError.InvalidLspData(
+                return ToolError.InvalidLspData(
                     "Roslyn cancelled the search for unused symbols. Retry the call."
-                ),
-                { Code: ErrorCodes.LSP } => UnusedFailure(error.Message),
-                _ => error,
-            };
+                );
+            }
+
+            return error.Code is ErrorCodes.LSP ? UnusedFailure(error.Message) : error;
         }
 
         if (ExtensionDispatch.ReadAnswer(result).IsError(out var noAnswer, out var response))
@@ -230,12 +230,12 @@ internal sealed partial class RoslynExtension(RoslynRpc rpc, ILogger logger)
         DocumentPosition position,
         CancellationToken cancellationToken
     )
-        where T : class, IExtensionAnswer
+        where T : class
     {
         if (!_activeMessages.ContainsKey(messageName))
             return UseLspRequest.Instance;
 
-        var dispatched = ReadAnswer<T>(
+        var dispatched = ReadAnswer<ExtensionAnswer<T>>(
             await rpc.RequestAsync<ExtensionDispatch>(
                 LspMethods.TEXT_DOCUMENT_DISPATCH_EXTENSION_MESSAGE,
                 DocumentMessage(messageName, position, LspParameters.Position(position.Position)),
@@ -243,7 +243,7 @@ internal sealed partial class RoslynExtension(RoslynRpc rpc, ILogger logger)
             )
         );
         if (!dispatched.IsError(out var error, out var answer))
-            return answer.Found ? answer : UseLspRequest.Instance;
+            return answer.Found is { } found ? found : UseLspRequest.Instance;
 
         if (error is not { Code: ErrorCodes.LSP })
             return error;

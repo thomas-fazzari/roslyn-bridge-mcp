@@ -48,31 +48,36 @@ internal sealed class CodeActionsHandler(
         }
 
         var pending = new ActionChoices(request.Action, versioned, choices);
-        return request.ActionIndex is null
-            ? Listing(proposals.Remember(pending), choices, request)
-            : await executor.CompleteAsync(
+        return request.Step switch
+        {
+            ListActions list => Listing(
+                proposals.Remember(pending),
+                choices,
+                list.All,
+                request.Page.Limit
+            ),
+            ChooseAction choice => await executor.CompleteAsync(
                 pending,
-                request.ActionIndex,
-                request.Apply,
+                choice.Index,
+                choice.Apply,
                 cancellationToken
-            );
+            ),
+        };
     }
 
     private static ActionListing Listing(
         string proposalId,
         List<LspCodeAction> choices,
-        CodeActionsRequest request
+        bool all,
+        int limit
     )
     {
-        var shown = choices
-            .Index()
-            .Where(entry => request.All || !IsSuppression(entry.Item))
-            .ToList();
+        var shown = choices.Index().Where(entry => all || !IsSuppression(entry.Item)).ToList();
         return new ActionListing(
             proposalId,
             [
                 .. shown
-                    .Take(request.Page.Limit)
+                    .Take(limit)
                     .Select(entry => new ListedAction(
                         entry.Index,
                         entry.Item.Kind,
@@ -80,7 +85,7 @@ internal sealed class CodeActionsHandler(
                     )),
             ],
             shown.Count,
-            shown.Count > request.Page.Limit,
+            shown.Count > limit,
             choices.Count - shown.Count
         );
     }
@@ -133,8 +138,8 @@ internal sealed class CodeActionsHandler(
         if (reported.IsError(out var reportError, out var report))
             return reportError;
 
-        var diagnostic = (report.Items ?? [])
-            .Where(item =>
+        var diagnostic = report
+            .Items.Where(item =>
                 string.Equals(item.CodeText(), code, StringComparison.OrdinalIgnoreCase)
                 && (line is not { } wanted || item.Range.Start.OneBased.Line == wanted)
             )

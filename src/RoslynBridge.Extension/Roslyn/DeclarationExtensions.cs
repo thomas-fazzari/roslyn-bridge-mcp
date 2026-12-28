@@ -34,22 +34,6 @@ internal static class DeclarationExtensions
                     or VariableDeclaratorSyntax;
 
         /// <summary>
-        /// The field declaration of its only variable, so that removing the range leaves valid code.
-        /// </summary>
-        public SyntaxNode WholeDeclaration =>
-            node
-                is VariableDeclaratorSyntax
-                {
-                    Parent: VariableDeclarationSyntax
-                    {
-                        Variables.Count: 1,
-                        Parent: BaseFieldDeclarationSyntax fieldDeclaration,
-                    },
-                }
-                ? fieldDeclaration
-                : node;
-
-        /// <summary>
         /// True for a file whose leading comment marks it as generated, as tools write it.
         /// </summary>
         public bool HasGeneratedHeader =>

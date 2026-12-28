@@ -20,30 +20,58 @@ internal sealed partial class NavigateHandler(
         NavigateRequest request,
         CancellationToken cancellationToken
     ) =>
+        request switch
+        {
+            SourceRequest source => (await SourceAsync(source, cancellationToken)).AsToolResult(),
+            MembersRequest members => (
+                await MembersAsync(members, cancellationToken)
+            ).AsToolResult(),
+            AtSymbolRequest atSymbol => await AtSymbolAsync(atSymbol, cancellationToken),
+        };
+
+    private async Task<Result<ToolResult>> AtSymbolAsync(
+        AtSymbolRequest request,
+        CancellationToken cancellationToken
+    ) =>
         request.Action switch
         {
-            NavigationAction.Source => (
-                await SourceAsync(request, cancellationToken)
-            ).AsToolResult(),
-            NavigationAction.Members => (
-                await MembersAsync(request, cancellationToken)
-            ).AsToolResult(),
-            NavigationAction.Impact => await ImpactAsync(request, cancellationToken),
-            NavigationAction.Callers
-            or NavigationAction.Callees
-            or NavigationAction.Supertypes
-            or NavigationAction.Subtypes => await AtPositionAsync(
+            SymbolAction.Impact => await ImpactAsync(request, cancellationToken),
+            SymbolAction.Callers => await AtPositionAsync(
                 request,
-                (position, token) => HierarchyAsync(request, position, token),
+                (position, token) => CallersAsync(request, position, token),
                 cancellationToken
             ),
-            NavigationAction.Reads or NavigationAction.Writes or NavigationAction.References =>
-                await AtPositionAsync(
-                    request,
-                    (position, token) => UsagesAsync(request, position, token),
-                    cancellationToken
-                ),
-            NavigationAction.Hover => await AtPositionAsync(
+            SymbolAction.Callees => await AtPositionAsync(
+                request,
+                (position, token) => CalleesAsync(request, position, token),
+                cancellationToken
+            ),
+            SymbolAction.Supertypes => await AtPositionAsync(
+                request,
+                (position, token) => TypesAsync(request, position, TypeDirection.Supertypes, token),
+                cancellationToken
+            ),
+            SymbolAction.Subtypes => await AtPositionAsync(
+                request,
+                (position, token) => TypesAsync(request, position, TypeDirection.Subtypes, token),
+                cancellationToken
+            ),
+            SymbolAction.References => await AtPositionAsync(
+                request,
+                (position, token) => UsagesAsync(request, position, token),
+                cancellationToken
+            ),
+            SymbolAction.Reads => await AtPositionAsync(
+                request,
+                (position, token) => AccessAsync(request, position, AccessFilter.Reads, token),
+                cancellationToken
+            ),
+            SymbolAction.Writes => await AtPositionAsync(
+                request,
+                (position, token) => AccessAsync(request, position, AccessFilter.Writes, token),
+                cancellationToken
+            ),
+            SymbolAction.Hover => await AtPositionAsync(
                 request,
                 async (position, token) =>
                     (await session.Connection.HoverAsync(position, token)).Map<ToolResult>(
@@ -51,12 +79,12 @@ internal sealed partial class NavigateHandler(
                     ),
                 cancellationToken
             ),
-            NavigationAction.Expression => await AtPositionAsync(
+            SymbolAction.Expression => await AtPositionAsync(
                 request,
                 ExpressionAsync,
                 cancellationToken
             ),
-            NavigationAction.Definition => await AtPositionAsync(
+            SymbolAction.Definition => await AtPositionAsync(
                 request,
                 async (position, token) =>
                     DeclarationLocations(
@@ -65,7 +93,7 @@ internal sealed partial class NavigateHandler(
                     ),
                 cancellationToken
             ),
-            NavigationAction.TypeDefinition => await AtPositionAsync(
+            SymbolAction.TypeDefinition => await AtPositionAsync(
                 request,
                 async (position, token) =>
                     DeclarationLocations(
@@ -74,7 +102,7 @@ internal sealed partial class NavigateHandler(
                     ),
                 cancellationToken
             ),
-            NavigationAction.Implementation => await AtPositionAsync(
+            SymbolAction.Implementation => await AtPositionAsync(
                 request,
                 async (position, token) =>
                     DeclarationLocations(
@@ -86,7 +114,7 @@ internal sealed partial class NavigateHandler(
         };
 
     private async Task<Result<ToolResult>> AtPositionAsync(
-        NavigateRequest request,
+        AtSymbolRequest request,
         Func<DocumentPosition, CancellationToken, Task<Result<ToolResult>>> navigate,
         CancellationToken cancellationToken
     )
@@ -108,7 +136,7 @@ internal sealed partial class NavigateHandler(
     }
 
     private async Task<Result<ToolResult>> UsagesAsync(
-        NavigateRequest request,
+        AtSymbolRequest request,
         DocumentPosition position,
         CancellationToken cancellationToken
     )
@@ -117,15 +145,12 @@ internal sealed partial class NavigateHandler(
         if (lookup.IsError(out var error, out var found))
             return error;
 
-        if (request.IsAccess)
-            return await AccessAsync(request, found, cancellationToken);
-
         var references = found.Locations.Page(request.Page) with { Unresolved = found.Unresolved };
         return request.Context ? references.WithSourceLines() : references;
     }
 
     private Result<ToolResult> DeclarationLocations(
-        NavigateRequest request,
+        AtSymbolRequest request,
         Result<LspLocation[]> response,
         SourceLocation? exclude = null
     )
@@ -136,7 +161,7 @@ internal sealed partial class NavigateHandler(
         // A generated partial, such as a regex generator's, lists its type a second time
         var search = result.FindLocations(
             paths,
-            skipGenerated: request.Action is NavigationAction.Implementation
+            skipGenerated: request.Action is SymbolAction.Implementation
         );
         if (search.IsError(out var searchError, out var found))
             return searchError;
@@ -151,191 +176,5 @@ internal sealed partial class NavigateHandler(
 
         var locations = found.Page(request.Page);
         return request.Context ? locations.WithSourceLines() : locations;
-    }
-
-    private async Task<Result<ToolResult>> HierarchyAsync(
-        NavigateRequest request,
-        DocumentPosition position,
-        CancellationToken cancellationToken
-    )
-    {
-        var expansion = request.Action is NavigationAction.Callers or NavigationAction.Callees
-            ? await CallsAsync(request.Action, position, cancellationToken)
-            : await ExpandTypesAsync(request.Action, position, cancellationToken);
-        if (expansion.IsError(out var hierarchyError, out var hierarchy))
-            return hierarchyError;
-
-        var symbols = hierarchy.Related.ToRelatedSymbols(request.Page);
-        var named = await resolver.NameAsync(symbols.Items, cancellationToken);
-        if (named.IsError(out var namesError, out var items))
-            return namesError;
-
-        var isCallees = request.Action is NavigationAction.Callees;
-        var requestedFile = paths.TryGetWorkspaceFile(position.Uri);
-        var callSiteFile = hierarchy.CallSiteUri is { } uri ? paths.TryGetWorkspaceFile(uri) : null;
-        if (isCallees && callSiteFile is null)
-            items = [.. items.Select(item => item with { Calls = [] })];
-
-        var reportedCallSiteFile =
-            callSiteFile is not null
-            && !string.Equals(
-                callSiteFile.FullPath,
-                requestedFile?.FullPath,
-                StringComparison.Ordinal
-            )
-                ? callSiteFile.RelativePath
-                : null;
-        var result = symbols with
-        {
-            Items = items,
-            Accesses = hierarchy.Accesses,
-            External = hierarchy.External,
-            Generated = hierarchy.Generated,
-            Unresolved = hierarchy.Unresolved,
-            Hierarchy = hierarchy.Prepared ? request.Action.ToLspAction() : null,
-            CompilerCallsMissing = hierarchy.CompilerCallsMissing,
-            CallSiteFile = reportedCallSiteFile,
-        };
-        if (!request.Context)
-            return result;
-
-        // Outgoing call sites are in the walked declaration's file, not in the callee's file
-        return result.WithSourceLines(isCallees, callSiteFile);
-    }
-
-    private async Task<Result<Hierarchy>> CallsAsync(
-        NavigationAction action,
-        DocumentPosition position,
-        CancellationToken cancellationToken
-    )
-    {
-        var extension = session.Connection.Extension;
-        var lookup =
-            action is NavigationAction.Callers
-                ? await extension.FindCallersAsync(position, cancellationToken)
-                : await extension.FindCalleesAsync(position, cancellationToken);
-        return lookup switch
-        {
-            ExtensionCalls found => RelatedCalls(action, found.Calls)
-                .Map(hierarchy =>
-                    hierarchy with
-                    {
-                        External = found.External,
-                        Generated = found.Generated,
-                        Unresolved = found.Unbound.InactiveFiles(paths),
-                        CallSiteUri = found.Uri,
-                    }
-                ),
-            UseLspRequest => await ExpandCallsAsync(action, position, cancellationToken),
-            ToolError error => error,
-        };
-    }
-
-    private async Task<Result<Hierarchy>> ExpandTypesAsync(
-        NavigationAction action,
-        DocumentPosition position,
-        CancellationToken cancellationToken
-    )
-    {
-        var preparation = await session.Connection.PrepareTypeHierarchyAsync(
-            position,
-            cancellationToken
-        );
-        if (preparation.IsError(out var error, out var items))
-            return error;
-
-        var related = new List<SymbolItem>();
-        foreach (var item in items)
-        {
-            var types =
-                action is NavigationAction.Supertypes
-                    ? await session.Connection.SupertypesAsync(item, cancellationToken)
-                    : await session.Connection.SubtypesAsync(item, cancellationToken);
-            if (types.IsError(out var typesError, out var expanded))
-                return typesError;
-
-            related.AddRange(expanded.ToRelatedItems(paths));
-        }
-
-        return new Hierarchy(related, Accesses: 0, Prepared: items.Length > 0);
-    }
-
-    private async Task<Result<Hierarchy>> ExpandCallsAsync(
-        NavigationAction action,
-        DocumentPosition position,
-        CancellationToken cancellationToken
-    )
-    {
-        var preparation = await session.Connection.PrepareCallHierarchyAsync(
-            position,
-            cancellationToken
-        );
-        if (preparation.IsError(out var error, out var items))
-            return error;
-
-        var related = new List<SymbolItem>();
-        var accesses = 0;
-        foreach (var item in items)
-        {
-            var expansion =
-                action is NavigationAction.Callers
-                    ? await session.Connection.IncomingCallsAsync(item, cancellationToken)
-                    : await session.Connection.OutgoingCallsAsync(item, cancellationToken);
-            if (expansion.IsError(out var expandError, out var expanded))
-                return expandError;
-
-            if (RelatedCalls(action, expanded).IsError(out var callError, out var calls))
-                return callError;
-
-            related.AddRange(calls.Related);
-            accesses += calls.Accesses;
-        }
-
-        return new Hierarchy(
-            related,
-            accesses,
-            Prepared: items.Length > 0,
-            CompilerCallsMissing: items.Any(item => LspSymbolKinds.CanHideCalls(item.Symbol.Kind))
-        )
-        {
-            CallSiteUri =
-                action is NavigationAction.Callees
-                    ? items.FirstOrDefault()?.Symbol.Uri ?? position.Uri
-                    : null,
-        };
-    }
-
-    // Outgoing calls also list property, field and constant accesses, which hide the calls
-    private Result<Hierarchy> RelatedCalls(NavigationAction action, LspCall[] calls)
-    {
-        var invocable =
-            action is NavigationAction.Callees
-                ? [.. calls.Where(call => LspSymbolKinds.IsInvocable(call.To?.Kind))]
-                : calls;
-        return invocable
-            .ToRelatedItems(paths)
-            .Map(related => new Hierarchy(
-                related,
-                calls.Length - invocable.Length,
-                Prepared: true
-            ));
-    }
-
-    /// <param name="Prepared">False when Roslyn found no symbol to expand.</param>
-    /// <param name="CompilerCallsMissing">True when the calls come from callHierarchy for a member that can have compiler-inserted calls.</param>
-    private readonly record struct Hierarchy(
-        List<SymbolItem> Related,
-        int Accesses,
-        bool Prepared,
-        bool CompilerCallsMissing = false
-    )
-    {
-        public int External { get; init; }
-
-        public int Generated { get; init; }
-
-        public IReadOnlyList<string> Unresolved { get; init; } = [];
-
-        public string? CallSiteUri { get; init; }
     }
 }

@@ -21,43 +21,70 @@ internal sealed record NoExpression : ToolResult
     internal override void Write(StringBuilder text, int budget) => text.Append("no expression\n");
 }
 
-/// <param name="Symbol">The bound or declared symbol.</param>
-/// <param name="Candidates">The symbols that an unbound expression could mean.</param>
+internal sealed record BoundSymbol(SymbolItem Symbol, string? Instantiation, string? Documentation);
+
+internal sealed record UnboundSymbol(string Reason, IReadOnlyList<SymbolItem> Candidates);
+
+internal sealed record NoSymbol
+{
+    private NoSymbol() { }
+
+    public static NoSymbol Instance { get; } = new();
+}
+
+internal readonly union SymbolBinding(BoundSymbol, UnboundSymbol, NoSymbol);
+
 /// <remarks>
 /// Each fact that the compiler does not give is null and has no line.
 /// </remarks>
-internal sealed record ExpressionFacts(
-    ExtensionExpression Facts,
-    SymbolItem? Symbol,
-    IReadOnlyList<SymbolItem> Candidates
-) : ToolResult
+internal sealed record ExpressionFacts(DescribedCode Code, SymbolBinding Binding) : ToolResult
 {
     internal override void Write(StringBuilder text, int budget)
     {
-        text.Append(Facts.Declaration ? "declaration " : "expression ")
-            .Append(Facts.Text)
+        var use = Code as DescribedUse;
+        text.Append(
+                Code switch
+                {
+                    DescribedDeclaration => "declaration ",
+                    DescribedUse => "expression ",
+                }
+            )
+            .Append(Code.Text)
             .Append('\n');
-        AppendFact(text, "kind", Facts.Kind);
-        AppendFact(text, "type", Facts.Type);
-        AppendFact(text, "converted", Facts.ConvertedType);
-        AppendFact(text, "nullability", Facts.Nullability);
-        AppendFact(text, "conversion", Facts.Conversion);
-        AppendFact(text, "constant", Facts.Constant);
-        if (Symbol is { } symbol)
-        {
-            AppendSymbol(text, symbol, indent: string.Empty);
-            AppendFact(text, "instantiation", Facts.Instantiation, INDENT);
-            AppendFact(text, "doc", Facts.Documentation, INDENT);
-        }
+        AppendFact(text, "kind", Code.SyntaxKind);
+        AppendFact(text, "type", Code.Type);
+        AppendFact(text, "converted", use?.ConvertedType);
+        AppendFact(text, "nullability", Code.Nullability);
+        AppendFact(text, "conversion", use?.Conversion);
+        AppendFact(text, "constant", Code.Constant);
+        text.Append(
+            Binding switch
+            {
+                BoundSymbol bound => Lines(bound),
+                UnboundSymbol unbound => Lines(unbound),
+                NoSymbol => string.Empty,
+            }
+        );
+    }
 
-        if (Facts.UnboundReason is null)
-            return;
+    private static string Lines(BoundSymbol bound)
+    {
+        var text = new StringBuilder();
+        AppendSymbol(text, bound.Symbol, indent: string.Empty);
+        AppendFact(text, "instantiation", bound.Instantiation, INDENT);
+        AppendFact(text, "doc", bound.Documentation, INDENT);
+        return text.ToString();
+    }
 
-        text.Append("no symbol: ").Append(Facts.UnboundReason).Append('\n');
-        foreach (var candidate in Candidates)
+    private static string Lines(UnboundSymbol unbound)
+    {
+        var text = new StringBuilder("no symbol: ").Append(unbound.Reason).Append('\n');
+        foreach (var candidate in unbound.Candidates)
         {
             AppendSymbol(text, candidate, INDENT);
         }
+
+        return text.ToString();
     }
 
     private static void AppendFact(
@@ -79,13 +106,12 @@ internal sealed record FileLocations(
 );
 
 /// <param name="Generated">Source-generated occurrences left out.</param>
-/// <param name="Access">Reads or Writes when the references are filtered to that access.</param>
 internal sealed record Locations(
     IReadOnlyList<FileLocations> Files,
     int Total,
     int? NextOffset,
     int Generated,
-    LspAction? Access = null
+    AccessFilter? Access = null
 ) : ToolResult
 {
     /// <summary>
@@ -111,60 +137,105 @@ internal sealed record Locations(
         }
 
         if (this is { Total: 0, Access: { } access })
-            text.Append("no ").Append(access.Name).Append('\n');
+            text.Append(NoAccess(access));
         else
             AppendPageEnd(text, Total, Files.Count == 0, NextOffset, "locations");
 
         AppendGenerated(text, Generated);
         AppendUnresolved(text, Unresolved, budget);
     }
+
+    private static string NoAccess(AccessFilter access) =>
+        access switch
+        {
+            AccessFilter.Reads => "no reads\n",
+            AccessFilter.Writes => "no writes\n",
+        };
 }
 
-/// <param name="Accesses">Property, field and constant accesses left out of callees.</param>
-/// <param name="External">The number of methods outside the workspace left out of callees.</param>
-/// <param name="Hierarchy">The action, when Roslyn found a symbol to expand.</param>
-/// <param name="CompilerCallsMissing">True when the list comes from callHierarchy, which misses the calls that the compiler inserts.</param>
-internal sealed record RelatedSymbols(
-    IReadOnlyList<SymbolItem> Items,
-    int Total,
-    int? NextOffset,
-    int Accesses = 0,
-    int External = 0,
-    LspAction? Hierarchy = null,
-    bool CompilerCallsMissing = false
-) : ToolResult
+internal enum AccessFilter
 {
-    public int Generated { get; init; }
+    Reads = 0,
+    Writes = 1,
+}
 
-    public IReadOnlyList<string> Unresolved { get; init; } = [];
+internal sealed record NoHierarchy : ToolResult
+{
+    public override bool IsEmpty => true;
 
-    public string? CallSiteFile { get; init; }
+    internal override void Write(StringBuilder text, int budget) => text.Append("no symbols\n");
+}
 
-    public override bool IsEmpty =>
-        this
-            is {
-                Total: 0,
-                Accesses: 0,
-                External: 0,
-                Generated: 0,
-                Unresolved: [],
-                CompilerCallsMissing: false,
-            };
+internal sealed record SymbolPage(IReadOnlyList<SymbolItem> Items, int Total, int? NextOffset);
 
-    internal override void Write(StringBuilder text, int budget)
+internal closed record RelatedSymbols(SymbolPage Page) : ToolResult
+{
+    protected void AppendPage(StringBuilder text)
     {
-        if (CallSiteFile is { } callSiteFile && Items.Any(item => item.Calls.Count > 0))
-            text.Append("call sites in ").Append(callSiteFile).Append('\n');
-
-        foreach (var symbol in Items)
+        var (items, total, nextOffset) = Page;
+        foreach (var symbol in items)
         {
             AppendSymbolTree(text, symbol, indent: string.Empty);
         }
 
-        if (this is { Total: 0, Generated: 0, Unresolved: [], Hierarchy: { } hierarchy })
-            AppendNoRelated(text, hierarchy);
-        else if (this is not { Total: 0, Hierarchy: not null })
-            AppendPageEnd(text, Total, Items.Count == 0, NextOffset, "symbols");
+        if (total > 0)
+            AppendPageEnd(text, total, items.Count == 0, nextOffset, "symbols");
+    }
+}
+
+/// <param name="CompilerCallsMissing">True when the list comes from callHierarchy, which misses the calls that the compiler inserts.</param>
+internal sealed record CallerSymbols(
+    SymbolPage Page,
+    int Generated,
+    IReadOnlyList<string> Unresolved,
+    bool CompilerCallsMissing
+) : RelatedSymbols(Page)
+{
+    private bool HasNoCaller => this is { Page.Total: 0, Generated: 0, Unresolved: [] };
+
+    public override bool IsEmpty => HasNoCaller && !CompilerCallsMissing;
+
+    internal override void Write(StringBuilder text, int budget)
+    {
+        AppendPage(text);
+        if (HasNoCaller)
+        {
+            text.Append("no callers\n")
+                .Append("reflection or code outside the workspace may still call the member\n");
+        }
+
+        AppendGenerated(text, Generated);
+        AppendUnresolved(text, Unresolved, budget);
+        if (CompilerCallsMissing)
+        {
+            text.Append(
+                "calls through base or interface members and compiler-inserted calls not included\n"
+            );
+        }
+    }
+}
+
+/// <param name="Accesses">Property, field and constant accesses left out of callees.</param>
+/// <param name="External">The number of methods outside the workspace left out of callees.</param>
+internal sealed record CalleeSymbols(
+    SymbolPage Page,
+    int Accesses,
+    int External,
+    string? CallSiteFile,
+    bool CompilerCallsMissing
+) : RelatedSymbols(Page)
+{
+    public override bool IsEmpty =>
+        this is { Page.Total: 0, Accesses: 0, External: 0, CompilerCallsMissing: false };
+
+    internal override void Write(StringBuilder text, int budget)
+    {
+        if (CallSiteFile is { } callSiteFile && Page.Items.Any(item => item.Calls.Count > 0))
+            text.Append("call sites in ").Append(callSiteFile).Append('\n');
+
+        AppendPage(text);
+        if (Page.Total == 0)
+            text.Append("no callees\n");
 
         if (Accesses > 0)
         {
@@ -182,25 +253,34 @@ internal sealed record RelatedSymbols(
             );
         }
 
-        AppendGenerated(text, Generated);
-        AppendUnresolved(text, Unresolved, budget);
-        if (this is { CompilerCallsMissing: true, Hierarchy: { } action })
-            AppendCompilerCallsMissing(text, action);
+        if (CompilerCallsMissing)
+            text.Append("compiler-inserted calls not included\n");
     }
+}
 
-    private static void AppendCompilerCallsMissing(StringBuilder text, LspAction hierarchy) =>
-        text.Append(
-            hierarchy is LspAction.Callers
-                ? "calls through base or interface members and compiler-inserted calls not included\n"
-                : "compiler-inserted calls not included\n"
-        );
+internal enum TypeDirection
+{
+    Supertypes = 0,
+    Subtypes = 1,
+}
 
-    private static void AppendNoRelated(StringBuilder text, LspAction hierarchy)
+internal sealed record RelatedTypes(SymbolPage Page, TypeDirection Direction) : RelatedSymbols(Page)
+{
+    public override bool IsEmpty => Page.Total == 0;
+
+    internal override void Write(StringBuilder text, int budget)
     {
-        text.Append("no ").Append(hierarchy.Name).Append('\n');
-        if (hierarchy is LspAction.Callers)
-            text.Append("reflection or code outside the workspace may still call the member\n");
+        AppendPage(text);
+        if (IsEmpty)
+            text.Append(NoTypes(Direction));
     }
+
+    private static string NoTypes(TypeDirection direction) =>
+        direction switch
+        {
+            TypeDirection.Supertypes => "no supertypes\n",
+            TypeDirection.Subtypes => "no subtypes\n",
+        };
 }
 
 internal sealed record SourcePart(SymbolItem Symbol, int FirstLine, int LastLine, string Text);
@@ -256,7 +336,7 @@ internal sealed record TypeMembers(
                 text.Append("inherited from ").Append(container).Append('\n');
             }
 
-            if (member.File != file)
+            if (!Nullable.Equals(member.File, file))
             {
                 file = member.File;
                 text.Append(file?.Text).Append('\n');

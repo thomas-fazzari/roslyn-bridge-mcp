@@ -4,6 +4,7 @@
 using RoslynBridge.Lsp;
 using RoslynBridge.Pipeline;
 using RoslynBridge.Settings;
+using static RoslynBridge.Lsp.SessionState;
 
 namespace RoslynBridge.Features.Server.Status;
 
@@ -18,21 +19,49 @@ internal sealed class StatusHandler(SettingsMonitor settings, RoslynSession sess
         CancellationToken cancellationToken
     )
     {
-        var state = session.State;
-        var connection = state.CurrentConnection;
-        var issues = connection?.ProjectIssues ?? [];
         var options = settings.CurrentValue;
         return Task.FromResult<Result<SessionStatus>>(
-            new SessionStatus(
-                connection?.IsAlive is true,
-                state.IsLoading,
-                options.WorkspaceRoot,
-                options.ServerPath,
-                state.Progress?.Text,
-                Lines(issues, ProjectIssueKind.Error),
-                Lines(issues, ProjectIssueKind.Warning),
-                connection?.Documents.WatcherFailure is { } failure ? Summary(failure) : null
-            )
+            new SessionStatus(Phase(session.State), options.WorkspaceRoot, options.ServerPath)
+        );
+    }
+
+    private static SessionPhase Phase(SessionState state) =>
+        state switch
+        {
+            Stopped or Disposed => StoppedPhase.Instance,
+            Launching => LaunchingPhase.Instance,
+            Initializing { Connection: var connection } => new InitializingPhase(
+                Status(connection),
+                connection.Progress?.Text
+            ),
+            Ready { Connection: var connection } => new LoadedPhase(Status(connection)),
+            Failed { Load.Startup: var startup } => EndedPhase(startup),
+        };
+
+    private static SessionPhase EndedPhase(Task<Result> startup)
+    {
+        if (!startup.IsCompleted)
+            return LaunchingPhase.Instance;
+
+        if (startup.IsCanceled)
+            return StoppedPhase.Instance;
+
+        if (startup.Exception is { } exception)
+            return new LoadFailedPhase(Summary(exception.GetBaseException().Message));
+
+        return startup.Result is ToolError error
+            ? new LoadFailedPhase(Summary(error.Message))
+            : StoppedPhase.Instance;
+    }
+
+    private static ConnectionStatus Status(RoslynConnection connection)
+    {
+        var issues = connection.ProjectIssues;
+        return new ConnectionStatus(
+            connection.IsAlive,
+            Lines(issues, ProjectIssueKind.Error),
+            Lines(issues, ProjectIssueKind.Warning),
+            connection.Documents.WatcherFailure is { } failure ? Summary(failure) : null
         );
     }
 

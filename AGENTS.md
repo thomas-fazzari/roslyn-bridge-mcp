@@ -18,6 +18,7 @@ Some clients load only this file. Read the others when they apply:
 ## Code guidelines
 
 - Prefer early returns and small helpers to compound conditions and nested ternaries.
+- Before you add or change a type that is one of several outcomes or states, follow the `unions` skill (`.agents/skills/unions/SKILL.md`).
 - No comments/docstrings by default -> add one only for what the code or the signature cannot show (a `//` comment must stay within 2 lines).
 - Change only what the task needs, with no interim code. Report unrelated problems instead of fixing them.
 - With a tool change, update its descriptions and the server instructions in `src`, its page in `docs/src` and `docs/src/llms.txt`.

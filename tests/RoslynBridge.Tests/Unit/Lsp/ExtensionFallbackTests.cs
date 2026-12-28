@@ -24,7 +24,7 @@ public sealed class ExtensionFallbackTests : TempWorkspaceTests
 
     [Theory]
     [InlineData("")]
-    [InlineData("""{"found":true,"locations":[],"written":[]}""")]
+    [InlineData("""{"found":{"locations":[],"written":[]}}""")]
     public async Task FallsBackToTheReferencesRequestWhenTheExtensionAnswerIsInvalidAsync(
         string answer
     )
@@ -202,8 +202,23 @@ public sealed class ExtensionFallbackTests : TempWorkspaceTests
             {
                 ["response"] = new JsonObject
                 {
-                    ["found"] = true,
-                    ["calls"] = new JsonArray(IncomingCall(CALLER_NAME, extensionCaller)),
+                    ["found"] = new JsonObject
+                    {
+                        ["calls"] = new JsonArray(
+                            new JsonObject
+                            {
+                                ["from"] = new JsonObject
+                                {
+                                    ["name"] = CALLER_NAME,
+                                    ["kind"] = (int)LspSymbolKind.Method,
+                                    ["location"] = Location(extensionCaller, 0, 6),
+                                },
+                                ["fromRanges"] = new JsonArray(),
+                            }
+                        ),
+                        ["generated"] = 0,
+                        ["unbound"] = new JsonArray(),
+                    },
                 }.ToJsonString(),
             },
             [LspMethods.TEXT_DOCUMENT_PREPARE_CALL_HIERARCHY] = new JsonArray(
@@ -363,11 +378,13 @@ public sealed class ExtensionFallbackTests : TempWorkspaceTests
                 {
                     ["response"] = new JsonObject
                     {
-                        ["found"] = true,
-                        ["locations"] = new JsonArray(Location(foundPath)),
-                        ["written"] = new JsonArray(),
-                        ["generated"] = 0,
-                        ["unbound"] = new JsonArray(),
+                        ["found"] = new JsonObject
+                        {
+                            ["locations"] = new JsonArray(Location(foundPath)),
+                            ["written"] = new JsonArray(),
+                            ["generated"] = 0,
+                            ["unbound"] = new JsonArray(),
+                        },
                     }.ToJsonString(),
                 }
             );

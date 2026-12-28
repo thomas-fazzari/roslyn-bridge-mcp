@@ -3,10 +3,14 @@
 
 namespace RoslynBridge.Model;
 
+internal sealed record WorkspaceLocationFile(WorkspaceFilePath File);
+
+internal sealed record ExternalLocationFile(string Uri);
+
 /// <summary>
 /// The file of a result location.
 /// </summary>
-internal closed record LocationFile
+internal readonly union LocationFile(WorkspaceLocationFile, ExternalLocationFile)
 {
     /// <summary>
     /// The text a result line shows: a workspace-relative path, or the URI of an external or generated document.
@@ -14,16 +18,13 @@ internal closed record LocationFile
     public string Text =>
         this switch
         {
-            Workspace workspace => workspace.File.RelativePath,
-            External external => external.Uri,
+            WorkspaceLocationFile workspace => workspace.File.RelativePath,
+            ExternalLocationFile external => external.Uri,
         };
 
     /// <summary>
     /// Null for an external or generated document.
     /// </summary>
-    public WorkspaceFilePath? WorkspaceFile => this is Workspace workspace ? workspace.File : null;
-
-    internal sealed record Workspace(WorkspaceFilePath File) : LocationFile;
-
-    internal sealed record External(string Uri) : LocationFile;
+    public WorkspaceFilePath? WorkspaceFile =>
+        this is WorkspaceLocationFile workspace ? workspace.File : null;
 }

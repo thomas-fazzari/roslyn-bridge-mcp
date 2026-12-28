@@ -9,15 +9,41 @@ internal static class LspResultsExtensions
 {
     private const string SOURCE_GENERATED_SCHEME = "roslyn-source-generated:";
 
-    extension(LspCall[] calls)
+    extension(LspIncomingCall[] calls)
     {
         /// <summary>
         /// Call results also list their call sites.
         /// </summary>
-        public Result<List<SymbolItem>> ToRelatedItems(WorkspacePaths paths)
+        public List<SymbolItem> ToRelatedItems(WorkspacePaths paths)
         {
             var files = new LocationResolver(paths);
-            return calls.Select(call => RelatedSymbol(call, files)).All();
+            return
+            [
+                .. calls.Select(call =>
+                    call.From.ToSymbolItem(files) with
+                    {
+                        Calls = CallSites(call.FromRanges),
+                        Through = call.Through,
+                    }
+                ),
+            ];
+        }
+    }
+
+    extension(LspOutgoingCall[] calls)
+    {
+        public List<SymbolItem> ToRelatedItems(WorkspacePaths paths)
+        {
+            var files = new LocationResolver(paths);
+            return
+            [
+                .. calls.Select(call =>
+                    call.To.ToSymbolItem(files) with
+                    {
+                        Calls = CallSites(call.FromRanges),
+                    }
+                ),
+            ];
         }
     }
 
@@ -84,22 +110,14 @@ internal static class LspResultsExtensions
                 // Roslyn often repeats the name as the detail
                 Detail = Distinct(symbol.Detail, symbol.Name),
                 Container = ContainerName(Distinct(symbol.ContainerName, symbol.Name)),
-                File = uri is null ? null : files.Resolve(uri),
+                File = uri is null ? (LocationFile?)null : files.Resolve(uri),
                 Position = range?.Start.OneBased,
             };
         }
     }
 
-    private static Result<SymbolItem> RelatedSymbol(LspCall call, LocationResolver files) =>
-        (call.From ?? call.To) is not { } symbol
-            ? ToolError.InvalidLspData("Roslyn returned a call without a symbol.")
-            : (
-                symbol.ToSymbolItem(files) with
-                {
-                    Calls = [.. (call.FromRanges ?? []).Select(range => range.Start.OneBased)],
-                    Through = call.Through,
-                }
-            );
+    private static SourcePosition[] CallSites(LspRange[]? ranges) =>
+        [.. (ranges ?? []).Select(range => range.Start.OneBased)];
 
     private static string? Distinct(string? value, string name) =>
         value is { Length: > 0 } text && !string.Equals(text, name, StringComparison.Ordinal)

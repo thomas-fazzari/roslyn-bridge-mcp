@@ -16,5 +16,6 @@ internal closed record EditRequest(bool Apply, Paging Page) : ToolRequest
 
     protected virtual FileScope Files => FileScope.CSharp;
 
-    public override CallPolicy Policy => new(Action, Server, MayRestart: Apply, Files: Files);
+    public override CallPolicy Policy =>
+        new QueuedCall(Action, Server, MayRestart: Apply, Files: Files);
 }

@@ -35,7 +35,7 @@ internal sealed class RenameHandler
             || await RenamedSymbolAsync(document, position, cancellationToken) is not { } symbol
         )
         {
-            return RenameResponse.NotFound;
+            return new RenameNotFound();
         }
 
         var solution = document.Project.Solution;
@@ -43,7 +43,7 @@ internal sealed class RenameHandler
         var inactive = await InactiveUses.FindAsync(symbol, solution, newName, cancellationToken);
         var twins = await TwinsAsync(symbol, solution, cancellationToken);
         if (!message.Conflict && inactive.Variants.Count == 0 && twins.Count == 0)
-            return new RenameResponse(Found: true, null, inactive.Unbound, []);
+            return new RenameUnchanged(inactive.Unbound);
 
         List<(Solution Solution, ISymbol Symbol)> renames =
         [
@@ -70,17 +70,15 @@ internal sealed class RenameHandler
                     ),
                 StringComparer.Ordinal
             );
-        var conflicts = new List<LspLocation>();
         foreach (var before in renames.Select(rename => rename.Solution).Distinct())
         {
-            conflicts.AddRange(await ConflictsAsync(before, files, cancellationToken));
+            if (await FirstConflictAsync(before, files, cancellationToken) is { } conflict)
+                return new RenameConflict(conflict);
         }
 
-        return new RenameResponse(
-            Found: true,
+        return new RenameCompleted(
             [.. files.Select(file => file.Value.ToRenamedFile(file.Key))],
-            inactive.Unbound,
-            [.. conflicts.Distinct()]
+            inactive.Unbound
         );
     }
 
@@ -210,16 +208,12 @@ internal sealed class RenameHandler
         return changes;
     }
 
-    /// <summary>
-    /// The contested changes after which a framework binds the name to another symbol than before.
-    /// </summary>
-    private static async Task<IReadOnlyList<LspLocation>> ConflictsAsync(
+    private static async Task<LspLocation?> FirstConflictAsync(
         Solution before,
         Dictionary<string, FileEdits> files,
         CancellationToken cancellationToken
     )
     {
-        var conflicts = new List<LspLocation>();
         var after = before.WithTexts(
             files.ToDictionary(
                 file => file.Key,
@@ -251,18 +245,16 @@ internal sealed class RenameHandler
                         : key.Start;
                     if (bound != new DeclarationKey(key.Path, moved))
                     {
-                        conflicts.Add(
-                            new LspLocation(
-                                path.ToLspUri(),
-                                edits.Original.Lines.ToLspRange(change.Span)
-                            )
+                        return new LspLocation(
+                            path.ToLspUri(),
+                            edits.Original.Lines.ToLspRange(change.Span)
                         );
                     }
                 }
             }
         }
 
-        return conflicts;
+        return null;
     }
 
     /// <summary>

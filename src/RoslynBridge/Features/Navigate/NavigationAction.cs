@@ -1,8 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Thomas Fazzari
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-using RoslynBridge.Contracts;
-
 namespace RoslynBridge.Features.Navigate;
 
 internal enum NavigationAction
@@ -28,24 +26,6 @@ internal static class NavigationActions
 {
     extension(NavigationAction action)
     {
-        public LspAction ToLspAction() =>
-            action switch
-            {
-                NavigationAction.Definition => LspAction.Definition,
-                NavigationAction.TypeDefinition => LspAction.TypeDefinition,
-                NavigationAction.Implementation => LspAction.Implementation,
-                NavigationAction.References => LspAction.References,
-                NavigationAction.Hover => LspAction.Hover,
-                NavigationAction.Callers => LspAction.Callers,
-                NavigationAction.Callees => LspAction.Callees,
-                NavigationAction.Supertypes => LspAction.Supertypes,
-                NavigationAction.Subtypes => LspAction.Subtypes,
-                NavigationAction.Source => LspAction.Source,
-                NavigationAction.Members => LspAction.Members,
-                NavigationAction.Impact => LspAction.Impact,
-                NavigationAction.Reads => LspAction.Reads,
-                NavigationAction.Writes => LspAction.Writes,
-                NavigationAction.Expression => LspAction.Expression,
-            };
+        public string Name => JsonNamingPolicy.SnakeCaseLower.ConvertName(action.ToString());
     }
 }

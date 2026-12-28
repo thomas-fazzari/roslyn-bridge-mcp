@@ -16,13 +16,13 @@ namespace RoslynBridge.Extension;
 /// <para>Methods outside the workspace are counted, not listed. The implicit call to the constructor of object is not counted.</para>
 /// </remarks>
 internal sealed class CalleesHandler
-    : IExtensionDocumentMessageHandler<PositionRequest, CalleesResponse>
+    : IExtensionDocumentMessageHandler<PositionRequest, SearchResponse<FoundCallees>>
 {
-    private static readonly CalleesResponse _notFound = new(Found: false, [], External: 0);
+    private static readonly SearchResponse<FoundCallees> _notFound = new(Found: null);
 
     public CalleesHandler() => CallWalker.EnsureSupported();
 
-    public async Task<CalleesResponse> ExecuteAsync(
+    public async Task<SearchResponse<FoundCallees>> ExecuteAsync(
         PositionRequest message,
         ExtensionDocumentMessageContext context,
         CancellationToken cancellationToken
@@ -62,10 +62,12 @@ internal sealed class CalleesHandler
         if (!walked)
             return _notFound;
 
-        return await CallsAsync(walker.Calls, walkedUri, solution, cancellationToken);
+        return new SearchResponse<FoundCallees>(
+            await CallsAsync(walker.Calls, walkedUri, solution, cancellationToken)
+        );
     }
 
-    private static async Task<CalleesResponse> CallsAsync(
+    private static async Task<FoundCallees> CallsAsync(
         IReadOnlyList<CallSite> sites,
         string? uri,
         Solution solution,
@@ -104,12 +106,7 @@ internal sealed class CalleesHandler
             );
         }
 
-        return new CalleesResponse(
-            Found: true,
-            calls,
-            ExternalCount(sites, cancellationToken),
-            uri
-        );
+        return new FoundCallees(calls, ExternalCount(sites, cancellationToken), uri);
     }
 
     private static int ExternalCount(

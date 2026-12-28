@@ -22,8 +22,9 @@ internal static class ConflictMarkers
     {
         public bool HasConflictMarkers =>
             edit
-                .Operations.OfType<TextDocumentEdit>()
-                .SelectMany(document => document.Edits)
+                .Operations.SelectMany(operation =>
+                    operation is TextDocumentEdit document ? document.Edits : []
+                )
                 .Any(change => change.NewText.Contains(MARKER, StringComparison.Ordinal));
     }
 }

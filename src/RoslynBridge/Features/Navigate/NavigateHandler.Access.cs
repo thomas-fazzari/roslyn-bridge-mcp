@@ -66,22 +66,26 @@ internal sealed partial class NavigateHandler
     }
 
     private async Task<Result<ToolResult>> AccessAsync(
-        NavigateRequest request,
-        FoundReferences found,
+        AtSymbolRequest request,
+        DocumentPosition position,
+        AccessFilter access,
         CancellationToken cancellationToken
     )
     {
-        var writes = request.Action is NavigationAction.Writes;
+        var lookup = await ReferencesAsync(position, cancellationToken);
+        if (lookup.IsError(out var lookupError, out var found))
+            return lookupError;
+
         HashSet<SourceLocation> accessed;
         if (found.Written is { } written)
         {
-            accessed = Accessed(found.Locations.Positions, written, writes);
+            accessed = Accessed(found.Locations.Positions, written, access);
         }
         else
         {
             var highlighted = await HighlightedAsync(
                 found.Locations.Positions,
-                writes,
+                access,
                 cancellationToken
             );
             if (highlighted.IsError(out var error, out var highlights))
@@ -96,7 +100,7 @@ internal sealed partial class NavigateHandler
         };
         var locations = matching.Page(request.Page) with
         {
-            Access = request.Action.ToLspAction(),
+            Access = access,
             Unresolved = found.Unresolved,
         };
         return request.Context ? locations.WithSourceLines() : locations;
@@ -105,7 +109,7 @@ internal sealed partial class NavigateHandler
     private static HashSet<SourceLocation> Accessed(
         IReadOnlyList<SourceLocation> references,
         HashSet<SourceLocation> written,
-        bool writes
+        AccessFilter access
     )
     {
         var lines = new SourceLines();
@@ -114,10 +118,10 @@ internal sealed partial class NavigateHandler
             .. references.Where(reference =>
                 reference.File.WorkspaceFile is { } file
                 && Accesses(
-                    writes,
+                    access,
                     written.Contains(reference)
                         ? ByRefAccess.Of(lines.Of(file), reference.Position)
-                        : null
+                        : ValueUse.Read
                 )
             ),
         ];
@@ -125,7 +129,7 @@ internal sealed partial class NavigateHandler
 
     private async Task<Result<HashSet<SourceLocation>>> HighlightedAsync(
         IReadOnlyList<SourceLocation> references,
-        bool writes,
+        AccessFilter access,
         CancellationToken cancellationToken
     )
     {
@@ -136,7 +140,7 @@ internal sealed partial class NavigateHandler
             .ToList();
         var results = await Concurrently.RunAsync(
             firsts,
-            (first, token) => HighlightsAsync(first, writes, token),
+            (first, token) => HighlightsAsync(first, access, token),
             cancellationToken
         );
         return results.All().Map(highlights => highlights.SelectMany(found => found).ToHashSet());
@@ -144,7 +148,7 @@ internal sealed partial class NavigateHandler
 
     private async Task<Result<List<SourceLocation>>> HighlightsAsync(
         SourceLocation reference,
-        bool writes,
+        AccessFilter access,
         CancellationToken cancellationToken
     )
     {
@@ -160,8 +164,8 @@ internal sealed partial class NavigateHandler
         var reads = StartsOf(highlights, READ_HIGHLIGHT);
         var written = StartsOf(highlights, WRITE_HIGHLIGHT);
         return reads
-            .Where(_ => Accesses(writes, written: null))
-            .Concat(written.Where(start => Accesses(writes, ByRefAccess.Of(lines, start))))
+            .Where(_ => Accesses(access, ValueUse.Read))
+            .Concat(written.Where(start => Accesses(access, ByRefAccess.Of(lines, start))))
             .Select(start => reference with { Position = start })
             .ToList();
     }
@@ -174,11 +178,12 @@ internal sealed partial class NavigateHandler
     /// <summary>
     /// Roslyn counts an argument passed by reference as a write, so its text decides whether it also reads.
     /// </summary>
-    /// <param name="written">How a written reference uses the value, or null for a read.</param>
-    private static bool Accesses(bool writes, ByRefUse? written) =>
-        writes
-            ? written is not (null or ByRefUse.Read)
-            : written is null or ByRefUse.Read or ByRefUse.ReadWrite;
+    private static bool Accesses(AccessFilter access, ValueUse use) =>
+        access switch
+        {
+            AccessFilter.Reads => use is ValueUse.Read or ValueUse.ReadWrite,
+            AccessFilter.Writes => use is ValueUse.Write or ValueUse.ReadWrite,
+        };
 
     /// <param name="Written">The written references, or null when documentHighlight must tell them apart.</param>
     private sealed record FoundReferences(

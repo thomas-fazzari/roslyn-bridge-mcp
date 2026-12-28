@@ -66,7 +66,7 @@ internal sealed record BulkQuery
     public string Label(int number) =>
         string.Create(
             CultureInfo.InvariantCulture,
-            $"{number} {Action.ToLspAction().Name} {Symbol ?? Position()}"
+            $"{number} {Action.Name} {Symbol ?? Position()}"
         );
 
     private string Position() =>

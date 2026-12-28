@@ -46,7 +46,7 @@ internal sealed class SymbolsTool(
             )
             : pipeline.RunAsync(
                 symbols,
-                new SymbolsRequest(file, query, new Paging(limit, offset)),
+                new SymbolsRequest(SymbolSource.From(file, query), new Paging(limit, offset)),
                 cancellationToken
             );
 }

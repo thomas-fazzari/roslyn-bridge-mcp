@@ -107,6 +107,31 @@ public sealed class DiagnosticsToolTests : TempWorkspaceTests
     }
 
     [Fact]
+    public async Task UnchangedReportWithoutAPreviousOneIsNotACleanFileAsync()
+    {
+        await WriteFileAsync(Root, "A.cs", "class A {}");
+        await using var session = CreateSession(
+            Root,
+            FakeServer(server =>
+                server.Handle = (method, _) =>
+                    Task.FromResult<JsonNode?>(
+                        method is LspMethods.TEXT_DOCUMENT_DIAGNOSTIC
+                            ? new JsonObject { ["kind"] = "unchanged", ["resultId"] = "unknown" }
+                            : null
+                    )
+            )
+        );
+        using var tool = CreateTool(Root, session);
+
+        var response = await tool.ExecuteAsync(
+            new LspRequest { Action = LspAction.Diagnostics, File = "A.cs" },
+            TestCt
+        );
+
+        response.Should().BeError(ErrorCodes.LSP);
+    }
+
+    [Fact]
     public async Task ReloadForgetsTheResultIdsOfTheStoppedServerAsync()
     {
         await WriteFileAsync(Root, "A.cs", "class A {}");

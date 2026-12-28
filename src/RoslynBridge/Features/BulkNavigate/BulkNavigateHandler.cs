@@ -40,12 +40,12 @@ internal sealed class BulkNavigateHandler(
         CancellationToken cancellationToken
     )
     {
-        var lookups = queries.Values().Where(NeedsLocation).Select(Key).Distinct().ToList();
+        var lookups = queries.Values().Select(Lookup).OfType<NameLookup>().Distinct().ToList();
         var found = await Concurrently.RunAsync(
             lookups,
             (lookup, token) =>
                 locator.LocateAsync(
-                    lookup.Target,
+                    lookup.Name,
                     new SymbolLookup(lookup.PrefersTypes, ToDeclaration: false),
                     token
                 ),
@@ -57,19 +57,15 @@ internal sealed class BulkNavigateHandler(
 
     private static Result<NavigateRequest> Located(
         Result<NavigateRequest> query,
-        Dictionary<(SymbolTarget Target, bool PrefersTypes), Result<SourceLocation>> locations
+        Dictionary<NameLookup, Result<SourceLocation>> locations
     )
     {
-        if (query is not NavigateRequest request || !NeedsLocation(request))
+        if (query is not AtSymbolRequest request || Lookup(request) is not { } lookup)
             return query;
 
-        return locations[Key(request)].IsError(out var error, out var found)
-            ? error
-            : (request with { Target = new ResolvedAt(found) });
+        return locations[lookup]
+            .Map<NavigateRequest>(found => request with { Target = new ResolvedAt(found) });
     }
-
-    private static (SymbolTarget Target, bool PrefersTypes) Key(NavigateRequest request) =>
-        (request.Target, request.Lookup.PrefersTypes);
 
     private static Result<NavigateRequest> ToRequest(
         BulkQuery query,
@@ -80,10 +76,10 @@ internal sealed class BulkNavigateHandler(
             : query.ToRequest(request.Context, request.Page);
 
     // source and members resolve declarations themselves
-    private static bool NeedsLocation(NavigateRequest query) =>
-        query
-            is {
-                Target: NamedSymbol,
-                Action: not (NavigationAction.Source or NavigationAction.Members)
-            };
+    private static NameLookup? Lookup(NavigateRequest query) =>
+        query is AtSymbolRequest { Target: NamedSymbol name } request
+            ? new NameLookup(name, request.Lookup.PrefersTypes)
+            : null;
+
+    private sealed record NameLookup(NamedSymbol Name, bool PrefersTypes);
 }

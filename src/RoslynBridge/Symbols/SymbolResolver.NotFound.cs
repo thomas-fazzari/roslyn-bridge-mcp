@@ -15,14 +15,16 @@ internal sealed partial class SymbolResolver
     // One shared word, such as Get, matches too many members
     private const int MINIMUM_SHARED_WORDS = 2;
 
-    private static readonly Result<ContainerLookup?> _noContainer = (ContainerLookup?)null;
+    private static readonly Result<ContainerLookup> _noContainer = (ContainerLookup)
+        NoContainer.Instance;
 
     // An unreadable candidate file must not hide the error that the suggestions explain
     // A failed Roslyn request has an RPC code, so it reaches the caller
     private static bool IsUnreadable(ToolError error) =>
         error
             is { Code: ErrorCodes.IO or ErrorCodes.INVALID_REQUEST }
-                or { Code: ErrorCodes.LSP, RpcCode: null };
+                or { Code: ErrorCodes.LSP }
+                and not RpcError;
 
     /// <summary>
     /// Returns the error of a failed Roslyn request in place of the missing symbol.
@@ -46,59 +48,78 @@ internal sealed partial class SymbolResolver
         if (containerLookup.IsError(out var containerError, out var container))
             return containerError;
 
-        var typeExists = container is { SimilarTypes: null };
-        // From other types, only a member with the exact name suggests the caller named the wrong type
-        var suggested = await SuggestionsAsync(
-            name,
-            container?.Members ?? [],
-            typeExists ? [.. matches.Where(match => IsNamed(match, name))] : matches,
-            cancellationToken
-        );
+        var suggested = container switch
+        {
+            // From other types, only a member with the exact name suggests the caller named the wrong type
+            KnownContainer known => await SuggestionsAsync(
+                name,
+                known.Members,
+                [.. matches.Where(match => IsNamed(match, name))],
+                cancellationToken
+            ),
+            UnknownContainer or NoContainer => await SuggestionsAsync(
+                name,
+                [],
+                matches,
+                cancellationToken
+            ),
+        };
         if (suggested.IsError(out var suggestionsError, out var suggestions))
             return suggestionsError;
 
-        if (container is not null)
+        return container switch
         {
-            var display = string.Join('.', container.Name.Segments.Select(SymbolName.BaseName));
             // When only the parameters differ, the type has the member
-            if (typeExists && !container.Members.Exists(member => IsNamed(member, name)))
-            {
-                return new ToolError(
-                    ErrorCodes.SYMBOL_NOT_FOUND,
-                    suggestions.Count == 0
-                        ? $"No declaration matches '{text}' because '{display}' has no member '{name}'. Use members to list its members."
-                        : $"No declaration matches '{text}' because '{display}' has no member '{name}'. Send one candidate symbol instead.",
-                    suggestions
-                );
-            }
+            KnownContainer known when !known.Members.Exists(member => IsNamed(member, name)) =>
+                MissingMember(text, known, name, suggestions),
+            UnknownContainer unknown
+                when suggestions.Count > 0
+                    && !suggestions.Exists(suggestion => IsInside(suggestion, unknown.Name)) =>
+                MissingType(text, unknown),
+            KnownContainer or UnknownContainer or NoContainer => new SymbolError(
+                ErrorCodes.SYMBOL_NOT_FOUND,
+                suggestions.Count == 0
+                    ? $"No declaration matches '{text}'. Use symbols to search by name."
+                    : $"No declaration matches '{text}'. Send one candidate symbol instead.",
+                suggestions
+            ),
+        };
+    }
 
-            if (
-                container.SimilarTypes is { } similar
-                && suggestions.Count > 0
-                && !suggestions.Exists(suggestion => IsInside(suggestion, container.Name))
-            )
-            {
-                var types =
-                    similar.Count == 0
-                        ? string.Empty
-                        : $" Similar types: {string.Join(", ", similar.Select(type => type.Name).Distinct(StringComparer.Ordinal))}.";
-                return new ToolError(
-                    ErrorCodes.SYMBOL_NOT_FOUND,
-                    $"No declaration matches '{text}' because no type matches '{display}'.{types} Use symbols to search by name."
-                );
-            }
-        }
-
-        return new ToolError(
+    private static SymbolError MissingMember(
+        string text,
+        KnownContainer container,
+        string name,
+        List<SymbolItem> suggestions
+    )
+    {
+        var display = DisplayName(container.Name);
+        return new SymbolError(
             ErrorCodes.SYMBOL_NOT_FOUND,
             suggestions.Count == 0
-                ? $"No declaration matches '{text}'. Use symbols to search by name."
-                : $"No declaration matches '{text}'. Send one candidate symbol instead.",
+                ? $"No declaration matches '{text}' because '{display}' has no member '{name}'. Use members to list its members."
+                : $"No declaration matches '{text}' because '{display}' has no member '{name}'. Send one candidate symbol instead.",
             suggestions
         );
     }
 
-    private async Task<Result<ContainerLookup?>> ContainerAsync(
+    private static PlainError MissingType(string text, UnknownContainer container)
+    {
+        var similar = container.SimilarTypes;
+        var types =
+            similar.Count == 0
+                ? string.Empty
+                : $" Similar types: {string.Join(", ", similar.Select(type => type.Name).Distinct(StringComparer.Ordinal))}.";
+        return new PlainError(
+            ErrorCodes.SYMBOL_NOT_FOUND,
+            $"No declaration matches '{text}' because no type matches '{DisplayName(container.Name)}'.{types} Use symbols to search by name."
+        );
+    }
+
+    private static string DisplayName(SymbolName name) =>
+        string.Join('.', name.Segments.Select(SymbolName.BaseName));
+
+    private async Task<Result<ContainerLookup>> ContainerAsync(
         SymbolName requested,
         string name,
         List<WorkspaceMatch> matches,
@@ -128,7 +149,7 @@ internal sealed partial class SymbolResolver
             if (memberLookup.IsError(out var membersError, out var members))
                 return IsUnreadable(membersError) ? _noContainer : membersError;
 
-            return new ContainerLookup(container, members, SimilarTypes: null);
+            return (ContainerLookup)new KnownContainer(container, members);
         }
 
         // The container may be a namespace, which declares no members of its own
@@ -142,7 +163,7 @@ internal sealed partial class SymbolResolver
                 [.. candidates.Where(match => LspSymbolKinds.IsType(match.Kind))],
                 cancellationToken
             )
-        ).Map<ContainerLookup?>(similar => new ContainerLookup(container, [], similar));
+        ).Map<ContainerLookup>(similar => new UnknownContainer(container, similar));
     }
 
     private static bool IsInside(SymbolItem suggestion, SymbolName container) =>
@@ -237,7 +258,7 @@ internal sealed partial class SymbolResolver
         LspSymbolKind Kind
     )
     {
-        public SourceLocation Location => new(new LocationFile.Workspace(File), Position);
+        public SourceLocation Location => new(new WorkspaceLocationFile(File), Position);
 
         public static WorkspaceMatch Of(SymbolDeclaration declaration) =>
             new(
@@ -307,9 +328,16 @@ internal sealed partial class SymbolResolver
         int Distance
     );
 
-    private sealed record ContainerLookup(
-        SymbolName Name,
-        List<WorkspaceMatch> Members,
-        List<SymbolItem>? SimilarTypes
-    );
+    private sealed record KnownContainer(SymbolName Name, List<WorkspaceMatch> Members);
+
+    private sealed record UnknownContainer(SymbolName Name, List<SymbolItem> SimilarTypes);
+
+    private sealed record NoContainer
+    {
+        private NoContainer() { }
+
+        public static NoContainer Instance { get; } = new();
+    }
+
+    private readonly union ContainerLookup(KnownContainer, UnknownContainer, NoContainer);
 }
