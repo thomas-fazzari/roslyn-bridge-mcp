@@ -41,7 +41,6 @@ internal sealed record FilePreview(
     bool Truncated
 );
 
-/// <param name="Result">What Roslyn returned for the command, if anything.</param>
 internal sealed record CommandExecuted(JsonElement? Result);
 
 internal sealed record CommandNotExecuted
@@ -110,7 +109,6 @@ internal sealed record EditReceipt(WrittenEdit Written) : ToolResult
 
     public IReadOnlyList<string> Warnings { get; init; } = [];
 
-    // The client must learn which files changed, so the receipt drops trailing operations instead of failing
     public override bool MustDeliver => true;
 
     internal override void Write(StringBuilder text, int budget)
@@ -121,7 +119,6 @@ internal sealed record EditReceipt(WrittenEdit Written) : ToolResult
     }
 }
 
-/// <param name="Command">The command a code action runs when applied.</param>
 internal sealed record ProposalPreview(
     string ProposalId,
     IReadOnlyList<FilePreview> Files,

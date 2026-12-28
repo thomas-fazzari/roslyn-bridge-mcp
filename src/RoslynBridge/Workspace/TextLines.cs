@@ -7,7 +7,7 @@ namespace RoslynBridge.Workspace;
 
 internal static class TextLines
 {
-    // Roslyn's SourceText line breaks, which LSP positions count
+    // Roslyn's SourceText line breaks, which its positions count. LSP names only \n, \r\n and \r
     internal static readonly SearchValues<char> LineBreaks = SearchValues.Create(
         "\r\n\u0085\u2028\u2029"
     );

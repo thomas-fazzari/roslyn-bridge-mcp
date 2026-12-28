@@ -22,10 +22,10 @@ A full run takes a while. Filter on the area a change touches to get a faster an
 
 Each benchmark starts a bridge on a repository, waits for the workspace to load, then times one tool call per iteration. A call does not reach a steady state the way a CPU loop does, so the job uses the `Monitoring` strategy and reports each call on its own.
 
-- **Launches.** Each launch starts a new bridge and reloads the workspace. The spread therefore includes the variance between two loads.
-- **Warmup.** The first calls of each launch fill Roslyn's caches and run its analyzers. They are not counted, so the results describe a warm server. `StartupBenchmarks` measures the load itself.
-- **Same run.** `base` and `head` run in the same session, one after the other, under the same machine conditions. Numbers from two different runs are not comparable.
-- **Same server.** Both builds start the `roslyn-language-server` on `PATH`. A comparison therefore measures the bridge, even across tags built for different server versions.
+- Each launch starts a new bridge and reloads the workspace. The spread therefore includes the variance between two loads.
+- The first calls of each launch fill Roslyn's caches and run its analyzers. They are not counted, so the results describe a warm server. `StartupBenchmarks` measures the load itself.
+- `base` and `head` run in the same session, one after the other, under the same machine conditions. Numbers from two different runs are not comparable.
+- Both builds start the `roslyn-language-server` on `PATH`. A comparison therefore measures the bridge, even across tags built for different server versions.
 
 Memory is not measured, because BenchmarkDotNet only sees its own process, not the bridge or the Roslyn server.
 

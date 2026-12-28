@@ -18,8 +18,8 @@ internal sealed record FileEdits(
 )
 {
     /// <summary>
-    /// Merges the changes of each framework of a file. The longest text wins where they differ,
-    /// since a framework only adds a qualifier such as <c>this.</c> to the new name.
+    /// Merges the changes of each framework of a file. The longest text wins where they differ.
+    /// The rename handler refuses a text that does not fit every framework.
     /// </summary>
     public static FileEdits Merge(
         SourceText original,
@@ -47,7 +47,7 @@ internal sealed record FileEdits(
     }
 
     /// <summary>
-    /// Maps a position outside the changes, or at the start of one, to the changed text.
+    /// Maps a position outside the changes, or at the start of one, to its new offset.
     /// </summary>
     public int Map(int position) =>
         position
@@ -66,7 +66,7 @@ internal sealed record FileEdits(
             ]
         );
 
-    // Roslyn trims the common start and end of a change, so a rename of foo to food inserts a d
+    // Roslyn trims the common start and end of a change, so a rename of foo to food inserts "d"
     private static List<TextSpan> ChangedWords(string source, IEnumerable<TextChange> changes)
     {
         var words = new List<TextSpan>();

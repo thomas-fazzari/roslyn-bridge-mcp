@@ -237,7 +237,6 @@ internal sealed partial class RoslynSession(
 
     private RoslynConnection? CurrentConnection => _state.CurrentConnection;
 
-    // Ignores a load that has failed, or that Stop or Reload has replaced since it began
     private void Advance(CancellationTokenSource cancellation, Func<SessionLoad, SessionState> next)
     {
         if (_state is Loading { Load: var load } && load.Cancellation == cancellation)
@@ -329,9 +328,6 @@ internal closed record SessionState
     /// </summary>
     internal sealed record Launching(SessionLoad Load) : Loading(Load);
 
-    /// <summary>
-    /// Roslyn runs and loads the workspace.
-    /// </summary>
     internal sealed record Initializing(SessionLoad Load, RoslynConnection Connection)
         : Loading(Load);
 

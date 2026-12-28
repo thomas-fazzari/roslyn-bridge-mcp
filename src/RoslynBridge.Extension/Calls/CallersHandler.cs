@@ -136,7 +136,6 @@ internal sealed class CallersHandler
             ),
         ];
 
-    // A call through a base or interface member reaches the member only on a receiver that can hold its type
     private static async Task<List<Location>> ReachingAsync(
         IEnumerable<Location> locations,
         INamedTypeSymbol target,
@@ -163,7 +162,6 @@ internal sealed class CallersHandler
 
     private readonly record struct CallerKey(DeclarationKey? Declaration, string? Through);
 
-    // The calls of one member, direct or through the same base or interface member
     private sealed class Callers
     {
         private readonly Dictionary<CallerKey, Caller> _byKey = [];

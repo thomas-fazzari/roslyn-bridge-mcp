@@ -170,7 +170,6 @@ public sealed class CommandEditsTests : TempWorkspaceTests
 
         await commandEdits.StopAsync();
 
-        // Stop waits for the callback's work, not for its task, which completes just after
         var failure = FailureOf(commandEdits);
         failure.Code.Should().Be(ErrorCodes.CANCELLED);
         failure.Applied.Should().BeTrue();

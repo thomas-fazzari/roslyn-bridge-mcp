@@ -57,9 +57,6 @@ internal static class FrameworkErrors
         return errors;
     }
 
-    /// <summary>
-    /// Whether a place that holds one of <paramref name="names"/> has another declaration in each framework.
-    /// </summary>
     private static async Task<bool> IsContestedAsync(
         IReadOnlyList<Document> documents,
         HashSet<string> names,
@@ -92,7 +89,7 @@ internal static class FrameworkErrors
         return false;
     }
 
-    // Roslyn names the project of a framework App(net10.0)
+    // Roslyn names the project of a framework App (net10.0)
     private static string FrameworkOf(Project project) =>
         project.Name.LastIndexOf('(') is >= 0 and var start && project.Name.EndsWith(')')
             ? project.Name[(start + 1)..^1]

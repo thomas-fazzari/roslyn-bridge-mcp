@@ -9,9 +9,6 @@ namespace RoslynBridge.Features.Navigate;
 
 internal sealed partial class NavigateHandler
 {
-    /// <summary>
-    /// Only the Roslyn extension answers, so a failure is an error and not an empty result.
-    /// </summary>
     private async Task<Result<ToolResult>> ExpressionAsync(
         DocumentPosition position,
         CancellationToken cancellationToken

@@ -16,12 +16,11 @@ namespace RoslynBridge;
 
 internal static class BridgeServices
 {
-    // Claude Code keeps 2,048 characters of server instructions
-    // Codex advises a self-contained first 512
+    // Claude Code keeps 4,096 characters of server instructions (see https://code.claude.com/docs/en/mcp#for-mcp-server-authors)
+    // Codex asks for a self-contained first 512 characters (https://learn.chatgpt.com/docs/extend/mcp?surface=cli)
     internal const string SERVER_INSTRUCTIONS =
         INSTRUCTIONS_START + "the session's workspace" + INSTRUCTIONS_END;
 
-    // For a bridge whose calls name their workspace
     internal const string WORKSPACES_INSTRUCTIONS =
         INSTRUCTIONS_START + "the workspace you pass" + INSTRUCTIONS_END;
 

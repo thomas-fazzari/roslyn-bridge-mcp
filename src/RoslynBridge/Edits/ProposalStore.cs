@@ -15,7 +15,6 @@ internal sealed class ProposalStore(RoslynSession session, TimeProvider time)
     internal const int MAXIMUM_PENDING_PROPOSALS = 8;
     internal static readonly TimeSpan ProposalLifetime = TimeSpan.FromMinutes(5);
 
-    // Insertion order is the creation order, so eviction and expiry start at index 0
     private readonly OrderedDictionary<string, Proposal> _pending = [with(StringComparer.Ordinal)];
 
     public Result<PendingChange> Find(string proposalId, LspAction action) =>

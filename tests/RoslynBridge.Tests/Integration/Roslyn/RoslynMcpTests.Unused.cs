@@ -18,7 +18,6 @@ public sealed partial class RoslynMcpTests
     public async Task ListsUnusedCodeWithTheUnusedCodeThatUsesItAsync()
     {
         var cancellationToken = TestContext.Current.CancellationToken;
-        // Checks references an xunit assembly, so it is a test project
         await using var workspace = await RoslynTestWorkspace.CreateAsync(
             cancellationToken,
             overlay: UNUSED_FIXTURE
@@ -33,7 +32,6 @@ public sealed partial class RoslynMcpTests
             }
         );
 
-        // Shout keeps its static class alive, Orphan stands for its member, and a test helper used by a test stays
         unused
             .Should()
             .Be(
@@ -101,8 +99,6 @@ public sealed partial class RoslynMcpTests
             }
         );
 
-        // A DebuggerDisplay format names Inner, Label and both Count overloads, an interop layout holds
-        // Magic and Length, enum members are out of the check, and inactive code uses Dump
         unused.Should().Be("1 file checked, no unused symbols");
     }
 

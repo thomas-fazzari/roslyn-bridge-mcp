@@ -112,9 +112,6 @@ internal sealed class WorkspacePaths(string root)
             ? error
             : Result.Success;
 
-    /// <summary>
-    /// Folder contents for the paths of one answer or batch.
-    /// </summary>
     public FolderListings Listings() => new(_listings);
 
     /// <summary>
@@ -270,9 +267,6 @@ internal sealed class WorkspacePaths(string root)
             cancellationToken
         );
 
-    /// <summary>
-    /// Every file that Roslyn may watch.
-    /// </summary>
     public Result<List<WorkspaceFile>> WatchedFiles(CancellationToken cancellationToken) =>
         Collect(Walk(ToStampedFile, static _ => true, IsWatchedDirectory), cancellationToken);
 

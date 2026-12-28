@@ -33,8 +33,6 @@ internal sealed class BulkNavigateHandler(
         );
     }
 
-    // A name resolves to its declaration whatever the action, so only the type preference splits the lookups
-    // A name that several queries look up alike resolves once, and a failure to resolve it fails them all
     private async Task<Result<NavigateRequest>[]> LocateAllAsync(
         List<Result<NavigateRequest>> queries,
         CancellationToken cancellationToken
@@ -75,7 +73,6 @@ internal sealed class BulkNavigateHandler(
             ? error
             : query.ToRequest(request.Context, request.Page);
 
-    // source and members resolve declarations themselves
     private static NameLookup? Lookup(NavigateRequest query) =>
         query is AtSymbolRequest { Target: NamedSymbol name } request
             ? new NameLookup(name, request.Lookup.PrefersTypes)

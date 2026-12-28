@@ -39,15 +39,9 @@ internal static class LspJson
                 ? [.. items.EnumerateArray()]
                 : [];
 
-        /// <summary>
-        /// Returns null for an element that is not a string.
-        /// </summary>
         public string? AsString() =>
             element.ValueKind is JsonValueKind.String ? element.GetString() : null;
 
-        /// <summary>
-        /// A node for request parameters, which reads the element without copying it.
-        /// </summary>
         public JsonNode? ToNode() =>
             element.ValueKind switch
             {
@@ -57,9 +51,6 @@ internal static class LspJson
             };
     }
 
-    /// <summary>
-    /// Reads JSON text that Roslyn returned inside a string, such as an extension response.
-    /// </summary>
     public static Result<T> Parse<T>(string json) =>
         Deserialize(() => JsonSerializer.Deserialize<T>(json, Options));
 

@@ -5,10 +5,6 @@ using RoslynBridge.Contracts;
 
 namespace RoslynBridge.Features.Edit.Proposals;
 
-/// <summary>
-/// Previews or applies a pending proposal again. The proposal already knows its target.
-/// </summary>
-/// <param name="ActionIndex">Picks a code action from a listing.</param>
 internal sealed record ProposalRequest(
     LspAction Action,
     string ProposalId,

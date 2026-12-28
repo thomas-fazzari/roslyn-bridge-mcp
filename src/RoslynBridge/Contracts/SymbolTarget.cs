@@ -14,9 +14,6 @@ internal readonly union SymbolTarget(NamedSymbol, SymbolAt, ResolvedAt)
     internal const string LINE_DESCRIPTION = "One-based line number.";
     internal const string CHARACTER_DESCRIPTION = "One-based UTF-16 character in the line.";
 
-    /// <summary>
-    /// A <see cref="NamedSymbol"/> or a <see cref="SymbolAt"/>.
-    /// </summary>
     public static Result<SymbolTarget> From(
         string? symbol,
         string? file,
@@ -75,14 +72,10 @@ internal readonly union DeclarationTarget(NamedSymbol, DeclarationLine)
         };
 }
 
-/// <param name="File">Picks between declarations of the same name.</param>
 internal sealed record NamedSymbol(string Symbol, string? File);
 
 internal sealed record SymbolAt(string File, SourcePosition Position);
 
-/// <summary>
-/// A location that the bridge already found, so it needs no lookup of its file.
-/// </summary>
 internal sealed record ResolvedAt(SourceLocation Location);
 
 /// <summary>

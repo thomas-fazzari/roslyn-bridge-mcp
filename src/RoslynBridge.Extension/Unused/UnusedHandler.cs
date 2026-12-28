@@ -333,7 +333,7 @@ internal sealed class UnusedHandler
         return dead;
     }
 
-    // A dead member of a dead type is reported with its type, which takes its uses
+    // A dead member of a dead type is reported with its type, and its uses count for the type
     private static List<UnusedSymbol> Report(
         List<Candidate> candidates,
         IReadOnlyList<int>[] containers,
@@ -392,7 +392,6 @@ internal sealed class UnusedHandler
             ),
         ];
 
-        // A member of a reported type maps to that type, its outermost dead container
         int? PositionOf(int index)
         {
             if (positions.TryGetValue(index, out var position))
@@ -477,8 +476,6 @@ internal sealed class UnusedHandler
     /// <param name="IsTest">True when a test project declares the candidate, so test uses count.</param>
     private sealed record Candidate(ISymbol Symbol, DeclarationKey Key, bool IsTest);
 
-    /// <param name="Skipped">Candidates left out because a framework may reach them by reflection.</param>
-    /// <param name="Matched">Requested files that a project compiles.</param>
     private sealed record Scan(List<Candidate> Candidates, int Skipped, HashSet<string> Matched);
 
     private sealed record Search(

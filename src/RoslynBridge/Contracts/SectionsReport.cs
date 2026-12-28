@@ -3,14 +3,12 @@
 
 namespace RoslynBridge.Contracts;
 
-/// <param name="Result">The error when the section could not produce a result.</param>
 internal sealed record ReportSection(string Label, Result<ToolResult> Result);
 
 /// <param name="Heading">The Markdown heading marker of the sections. A nested report adds one level.</param>
 internal sealed record SectionsReport(IReadOnlyList<ReportSection> Sections, string Heading = "##")
     : ToolResult
 {
-    // The largest sections are dropped first, so the smaller ones still fit the budget
     internal override void Write(StringBuilder text, int budget)
     {
         var blocks = Sections.Select(section => Block(section, budget)).ToArray();

@@ -13,7 +13,6 @@ public sealed class SymbolResolverTests
 
     private static readonly WorkspaceFilePath _file = TestHelpers.Resolved(ROOT, "Shapes.cs");
 
-    // Document symbols in the shape Roslyn returns them
     private static readonly JsonArray _documentSymbols =
     [
         DocumentSymbol(

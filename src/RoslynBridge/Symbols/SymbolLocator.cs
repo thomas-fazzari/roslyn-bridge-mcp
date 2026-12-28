@@ -194,7 +194,6 @@ internal sealed class SymbolLocator(
         return NO_NEAREST_HINT;
     }
 
-    // Keywords and words in comments also match, and the hover check leaves them out
     private static IEnumerable<(int Start, int Length)> Names(string line)
     {
         for (var index = 0; index < line.Length; index++)

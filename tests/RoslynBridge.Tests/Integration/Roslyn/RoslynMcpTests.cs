@@ -140,7 +140,6 @@ public sealed partial class RoslynMcpTests
         callers[0].Should().StartWith(CONSUMER_TEST_FILE + ":");
         callers[1].Should().MatchRegex(@"^  calls \d+:\d+$");
 
-        // A returned symbol name resolves back to its declaration
         var resolved = await workspace.CallAsync(
             new LspRequest { Action = LspAction.Definition, Symbol = SymbolName(callers[0]) }
         );

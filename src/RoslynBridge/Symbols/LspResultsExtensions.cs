@@ -11,9 +11,6 @@ internal static class LspResultsExtensions
 
     extension(LspIncomingCall[] calls)
     {
-        /// <summary>
-        /// Call results also list their call sites.
-        /// </summary>
         public List<SymbolItem> ToRelatedItems(WorkspacePaths paths)
         {
             var files = new LocationResolver(paths);

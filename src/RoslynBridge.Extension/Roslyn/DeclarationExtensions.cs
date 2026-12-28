@@ -22,9 +22,6 @@ internal static class DeclarationExtensions
                     or BaseFieldDeclarationSyntax
                     or VariableDeclarationSyntax;
 
-        /// <summary>
-        /// True for the nodes that declare a type, a member or a variable.
-        /// </summary>
         public bool IsDeclaration =>
             node
                 is BaseTypeDeclarationSyntax
@@ -33,9 +30,6 @@ internal static class DeclarationExtensions
                     or BasePropertyDeclarationSyntax
                     or VariableDeclaratorSyntax;
 
-        /// <summary>
-        /// True for a file whose leading comment marks it as generated, as tools write it.
-        /// </summary>
         public bool HasGeneratedHeader =>
             node.GetLeadingTrivia()
                 .Any(trivia =>

@@ -16,9 +16,6 @@ using RoslynBridge.Settings;
 
 namespace RoslynBridge.Tests.Unit;
 
-/// <summary>
-/// Calls the tool that owns a request's action, with the services of the bridge around the given session.
-/// </summary>
 internal sealed class ToolClient(
     string root,
     RoslynSession session,
@@ -29,9 +26,6 @@ internal sealed class ToolClient(
     private readonly ServiceProvider _services = Services(root, session, settings, time)
         .BuildServiceProvider();
 
-    /// <summary>
-    /// The services of the bridge, around a test session instead of a Roslyn process.
-    /// </summary>
     public static IServiceCollection Services(
         string root,
         RoslynSession session,
@@ -121,7 +115,6 @@ internal sealed class ToolClient(
 
     public void Dispose() => _services.Dispose();
 
-    // The MCP server creates a tool for each call the same way
     private T Tool<T>() => ActivatorUtilities.CreateInstance<T>(_services);
 
     private static BulkQuery Query(LspRequest query) =>

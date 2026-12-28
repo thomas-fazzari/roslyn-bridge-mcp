@@ -12,8 +12,5 @@ internal interface IRoslynTool
 
     static abstract string Description { get; }
 
-    /// <summary>
-    /// A tool that is not read-only may write workspace files.
-    /// </summary>
     static abstract bool ReadOnly { get; }
 }

@@ -111,15 +111,11 @@ internal static class WorkspaceEditJson
     private static ToolError MissingProperty(string property) =>
         ToolError.InvalidLspData($"Missing {property}.");
 
-    /// <param name="DocumentChanges">A workspace edit uses only one of the two.</param>
     private sealed record WireEdit(
         Dictionary<string, TextEdit?[]?>? Changes = null,
         WireOperation?[]? DocumentChanges = null
     );
 
-    /// <summary>
-    /// A text document edit has no <paramref name="Kind"/>.
-    /// </summary>
     private sealed record WireOperation(
         string? Kind = null,
         WireDocument? TextDocument = null,

@@ -3,9 +3,6 @@
 
 namespace RoslynBridge.Lsp.Protocol;
 
-/// <summary>
-/// The unused symbols that the Roslyn extension reports.
-/// </summary>
 /// <param name="Symbols">In file and position order.</param>
 /// <param name="Skipped">Declarations left out because a framework may reach them by reflection.</param>
 /// <param name="Unmatched">Requested files that no project compiles.</param>

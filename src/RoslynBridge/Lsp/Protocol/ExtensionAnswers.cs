@@ -6,9 +6,6 @@ namespace RoslynBridge.Lsp.Protocol;
 internal sealed record ExtensionAnswer<T>([property: JsonRequired] T? Found)
     where T : class;
 
-/// <summary>
-/// The answer of a dispatched extension message.
-/// </summary>
 /// <param name="Response">The JSON answer of the handler, empty when it threw.</param>
 internal sealed record ExtensionDispatch(
     string? Response = null,
@@ -22,7 +19,6 @@ internal sealed record ExtensionDispatch(
         ExtensionException?.Message
         ?? (ExtensionWasUnloaded ? "Roslyn unloaded the extension." : "Roslyn returned no result.");
 
-    /// <returns>The JSON answer of the handler, or an error that gives the reason it has none.</returns>
     public static Result<string> ReadAnswer(ExtensionDispatch? result)
     {
         var dispatch = result ?? new ExtensionDispatch();
@@ -30,9 +26,6 @@ internal sealed record ExtensionDispatch(
     }
 }
 
-/// <summary>
-/// The answer of the extension activation, with the message names Roslyn registered.
-/// </summary>
 internal sealed record ExtensionActivation(
     string[]? DocumentMessageHandlers = null,
     string[]? WorkspaceMessageHandlers = null,

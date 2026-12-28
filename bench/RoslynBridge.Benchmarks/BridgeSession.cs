@@ -8,9 +8,6 @@ using ModelContextProtocol.Protocol;
 
 namespace RoslynBridge.Benchmarks;
 
-/// <summary>
-/// Bridge process driven over MCP, as an agent drives it.
-/// </summary>
 internal sealed class BridgeSession : IAsyncDisposable
 {
     internal const string EXECUTABLE_VARIABLE = "ROSLYN_BRIDGE_BENCH_EXECUTABLE";
@@ -19,7 +16,6 @@ internal sealed class BridgeSession : IAsyncDisposable
 
     private static readonly TimeSpan _loadTimeout = TimeSpan.FromMinutes(10);
 
-    // Startup precision (a status call takes about 1 ms)
     private static readonly TimeSpan _statusInterval = TimeSpan.FromMilliseconds(20);
     private static readonly TimeSpan _exitTimeout = TimeSpan.FromSeconds(30);
     private static readonly string[] _logNameOptions = ["--benchmarkName", "--job"];
@@ -31,9 +27,6 @@ internal sealed class BridgeSession : IAsyncDisposable
     private McpClient Client =>
         _client ?? throw new InvalidOperationException("The bridge is not connected.");
 
-    /// <summary>
-    /// Returns once Roslyn has loaded every project.
-    /// </summary>
     public async Task StartAsync(string repository)
     {
         using var timeout = new CancellationTokenSource(_loadTimeout);
@@ -41,21 +34,9 @@ internal sealed class BridgeSession : IAsyncDisposable
         await WaitUntilLoadedAsync(timeout.Token);
     }
 
-    /// <summary>
-    /// Calls a tool and returns its text.
-    /// </summary>
-    /// <remarks>
-    /// Throws on a tool error, so a broken build cannot look fast.
-    /// </remarks>
     public Task<string> CallAsync(string tool, params (string Name, object? Value)[] arguments) =>
         CallAsync(tool, arguments, CancellationToken.None);
 
-    /// <summary>
-    /// Calls a tool that must fail with this error code.
-    /// </summary>
-    /// <remarks>
-    /// Throws otherwise, so the timed call stays on the error path.
-    /// </remarks>
     public async Task<string> FailAsync(
         string errorCode,
         string tool,
@@ -154,7 +135,6 @@ internal sealed class BridgeSession : IAsyncDisposable
             status = await CallAsync("lsp", [("action", "status")], cancellationToken);
         }
 
-        // The bridge starts loading before it answers, so a load that stopped without a server failed
         if (!status.Contains("running: true", StringComparison.Ordinal))
         {
             throw new InvalidOperationException(
@@ -194,7 +174,6 @@ internal sealed class BridgeSession : IAsyncDisposable
         return (result.IsError is true, text);
     }
 
-    // Named after the benchmark and job that BenchmarkDotNet passes on the command line
     private static StreamWriter? OpenLog()
     {
         if (Environment.GetEnvironmentVariable(LOGS_VARIABLE) is not { Length: > 0 } directory)

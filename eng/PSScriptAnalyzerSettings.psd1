@@ -6,6 +6,6 @@
         PSPlaceCloseBrace = @{ Enable = $true; NewLineAfter = $true; IgnoreOneLineBlock = $true }
         PSUseConsistentIndentation = @{ Enable = $true; IndentationSize = 4; PipelineIndentation = 'IncreaseIndentationForFirstPipeline'; Kind = 'space' }
         PSUseConsistentWhitespace = @{ Enable = $true }
-        PSUseCorrectCasing = @{ Enable = $true }
+        # PSUseCorrectCasing stays off: it sometimes throws or hangs (https://github.com/PowerShell/PSScriptAnalyzer/issues/1708)
     }
 }

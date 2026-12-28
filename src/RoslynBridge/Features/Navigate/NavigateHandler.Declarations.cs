@@ -11,12 +11,8 @@ namespace RoslynBridge.Features.Navigate;
 
 internal sealed partial class NavigateHandler
 {
-    // Keeps the text within a 32,000-character response, with room for headers
     private const int MAXIMUM_SOURCE_CHARACTERS = 31_000;
 
-    /// <summary>
-    /// Declarations that do not fit the response budget are left out and counted.
-    /// </summary>
     private async Task<Result<SourceParts>> SourceAsync(
         SourceRequest request,
         CancellationToken cancellationToken
@@ -46,7 +42,6 @@ internal sealed partial class NavigateHandler
                 text.Append(lines[line]).Append('\n');
             }
 
-            // A part shows whole or not at all, so the text never stops inside a member
             if (text.Length > remaining)
             {
                 omitted += last - first + 1;
@@ -60,9 +55,6 @@ internal sealed partial class NavigateHandler
         return new SourceParts(parts, omitted);
     }
 
-    /// <summary>
-    /// With <see cref="MembersRequest.Inherited"/>, the members of workspace base classes follow.
-    /// </summary>
     private async Task<Result<TypeMembers>> MembersAsync(
         MembersRequest request,
         CancellationToken cancellationToken
@@ -264,7 +256,6 @@ internal sealed partial class NavigateHandler
         };
     }
 
-    // An override or a hiding member has the name and parameters of the member it replaces
     private static string MemberKey(SymbolDeclaration member) =>
         SymbolName.WithoutType(member.Signature);
 

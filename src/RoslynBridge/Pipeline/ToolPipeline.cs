@@ -26,9 +26,6 @@ internal sealed partial class ToolPipeline(
 
     private readonly SemaphoreSlim _gate = new(1, 1);
 
-    /// <summary>
-    /// Answers a request that the tool could not build with its error.
-    /// </summary>
     public Task<CallToolResult> RunAsync<TRequest, TResult>(
         IToolHandler<TRequest, TResult> handler,
         Result<TRequest> request,
@@ -55,7 +52,6 @@ internal sealed partial class ToolPipeline(
 
         return request.Policy switch
         {
-            // status answers while another call holds the gate
             DirectCall direct => await RunDirectAsync(handler, request, direct, cancellationToken),
             QueuedCall queued => await RunQueuedAsync(handler, request, queued, cancellationToken),
         };

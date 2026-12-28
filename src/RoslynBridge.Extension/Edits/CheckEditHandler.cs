@@ -29,7 +29,7 @@ internal sealed class CheckEditHandler
             StringComparer.Ordinal
         );
         var lost = await LostDeclarations.FindAsync(solution, texts, cancellationToken);
-        // An error of a loaded framework also shows in its variants, and the first one stays
+        // An error of a loaded framework also shows in its variants. DistinctBy keeps the first
         var frameworks = await FrameworkErrors.FindAsync(solution, texts, lost, cancellationToken);
         var (inactive, unbound, checkedVariants) = await InactiveErrorsAsync(
             solution,
@@ -136,7 +136,6 @@ internal sealed class CheckEditHandler
         return (errors, unbound, checkedVariants);
     }
 
-    // Checks newly added #if branches in modified files and inactive code in created files
     private static async Task<IReadOnlyList<BrokenCode>> EditedInactiveErrorsAsync(
         Solution solution,
         IReadOnlyDictionary<string, SourceText?> texts,

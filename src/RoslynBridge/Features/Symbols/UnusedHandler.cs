@@ -68,9 +68,6 @@ internal sealed class UnusedHandler(
             );
     }
 
-    /// <summary>
-    /// Names the entries of the page and the entries that use them, by entry index.
-    /// </summary>
     private async Task<Result<Dictionary<int, SymbolItem>>> NamedAsync(
         UnusedEntry[] entries,
         List<int> page,

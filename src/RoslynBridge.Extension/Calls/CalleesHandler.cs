@@ -13,7 +13,7 @@ namespace RoslynBridge.Extension;
 /// <remarks>
 /// <para>Like that handler, it lists the members declared in source, with their call sites in the requested declaration.</para>
 /// <para>A property, field or event is listed as well, so that the caller can count the accesses.</para>
-/// <para>Methods outside the workspace are counted, not listed. The implicit call to the constructor of object is not counted.</para>
+/// <para>Methods outside the workspace are only counted. The implicit call to the constructor of object is not counted.</para>
 /// </remarks>
 internal sealed class CalleesHandler
     : IExtensionDocumentMessageHandler<PositionRequest, SearchResponse<FoundCallees>>
@@ -149,7 +149,7 @@ internal sealed class CalleesHandler
                 or LocalFunctionStatementSyntax
                 or BasePropertyDeclarationSyntax;
 
-    // The roots that outgoingCalls walks: the body, and also the attributes, parameter defaults and initializers
+    // The roots that outgoingCalls walks: the body, the attributes, parameter defaults and initializers
     private static IEnumerable<IOperation> OperationRoots(
         SemanticModel model,
         SyntaxNode declaration,

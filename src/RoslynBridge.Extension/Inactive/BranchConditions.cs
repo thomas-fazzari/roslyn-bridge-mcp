@@ -8,9 +8,6 @@ using Microsoft.CodeAnalysis.CSharp.Syntax;
 
 namespace RoslynBridge.Extension;
 
-/// <summary>
-/// The preprocessor symbols to define or undefine so that Roslyn compiles an <c>#if</c> branch.
-/// </summary>
 internal static partial class BranchConditions
 {
     private const string DEBUG = "DEBUG";

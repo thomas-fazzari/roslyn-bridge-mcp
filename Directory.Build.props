@@ -23,7 +23,6 @@
     <GlobalAnalyzerConfigFiles Include="$(MSBuildThisFileDirectory)eng/Analyzers.globalconfig" />
   </ItemGroup>
 
-  <!-- Production code reads the clock through TimeProvider and builds regexes with [GeneratedRegex] -->
   <ItemGroup Condition="$(MSBuildProjectDirectory.StartsWith('$(MSBuildThisFileDirectory)src'))">
     <PackageReference Include="Microsoft.CodeAnalysis.BannedApiAnalyzers" PrivateAssets="all" />
     <AdditionalFiles Include="$(MSBuildThisFileDirectory)eng/BannedSymbols.txt" />

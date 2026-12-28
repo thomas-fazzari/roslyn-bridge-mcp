@@ -6,13 +6,6 @@ using static RoslynBridge.Benchmarks.Jellyfin.JellyfinSymbols;
 
 namespace RoslynBridge.Benchmarks.Jellyfin;
 
-/// <summary>
-/// Diagnostics of unchanged files.
-/// </summary>
-/// <remarks>
-/// Roslyn reuses its reports. A first call takes seconds of analyzer work that bridge changes
-/// cannot move. Editing before each call would modify the repository.
-/// </remarks>
 public class DiagnosticsBenchmarks : JellyfinBenchmarks
 {
     // First page of 237 diagnostics (250 exceed the result size cap)

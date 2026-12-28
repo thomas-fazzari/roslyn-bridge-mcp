@@ -8,8 +8,7 @@ namespace RoslynBridge.Tests.Fakes;
 
 internal static class FakeSymbolServer
 {
-    /// <param name="workspace">Other queries find none.</param>
-    /// <param name="documents">By file name. Other files have none.</param>
+    /// <param name="documents">By file name.</param>
     public static RoslynLauncher With(
         Dictionary<string, JsonObject[]> workspace,
         Dictionary<string, JsonObject[]>? documents = null

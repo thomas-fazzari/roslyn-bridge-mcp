@@ -39,7 +39,6 @@ internal closed record ToolRequest
 [return: NotNullIfNotNull(nameof(file))]
 internal delegate string? FileResolver(string? file);
 
-/// <param name="Action">Names the call in logs and in proposals.</param>
 internal closed record CallPolicy(LspAction Action);
 
 internal sealed record DirectCall(LspAction Action) : CallPolicy(Action);
@@ -52,16 +51,10 @@ internal sealed record QueuedCall(
     FileScope Files = FileScope.CSharp
 ) : CallPolicy(Action);
 
-/// <summary>
-/// What the bridge does with Roslyn before the call runs.
-/// </summary>
 internal enum ServerPreparation
 {
     StartAndSynchronize = 0,
-
-    // The call synchronizes Roslyn itself, so an earlier synchronization repeats work
     Start = 1,
-
     None = 2,
 }
 

@@ -163,9 +163,6 @@ internal static class BridgeTelemetry
             result is ToolError error ? error : null
         );
 
-    /// <summary>
-    /// Marks the activity failed when the tags contain an <see cref="ERROR_TYPE"/>.
-    /// </summary>
     public static void Complete(
         Activity? activity,
         Histogram<double> duration,

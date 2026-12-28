@@ -34,7 +34,6 @@ internal sealed record WorkspaceFilePath
     /// </summary>
     public string RelativePath { get; }
 
-    // The relative path derives from the full path, and these paths are the keys of every file map
     public bool Equals(WorkspaceFilePath? other) =>
         other is not null && string.Equals(FullPath, other.FullPath, StringComparison.Ordinal);
 

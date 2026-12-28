@@ -283,7 +283,6 @@ internal sealed partial class SymbolResolver(RoslynSession session, WorkspacePat
         && declaration.IsPrivate == symbol.IsPrivate
         && SharesProject(declaration.File, symbol.File, projectsByFile);
 
-    // Without known projects, same-named declarations count as parts of one partial type
     private static bool SharesProject(
         WorkspaceFilePath first,
         WorkspaceFilePath second,
@@ -363,7 +362,6 @@ internal sealed partial class SymbolResolver(RoslynSession session, WorkspacePat
     )
     {
         var documents = new List<(WorkspaceFilePath File, T Answer)>();
-        // Batches stay within the open documents the connection keeps
         foreach (var batch in files.Chunk(RoslynDocuments.MAXIMUM_OPEN_DOCUMENTS))
         {
             var opened = await session.Connection.Documents.OpenAllAsync(batch, cancellationToken);
@@ -393,7 +391,6 @@ internal sealed partial class SymbolResolver(RoslynSession session, WorkspacePat
             )
         );
 
-    // Namespaces only qualify their members, so they are not declarations here
     private static IEnumerable<DeclaredSymbol> Declarations(
         LspSymbol[] symbols,
         WorkspaceFilePath file,
@@ -452,7 +449,6 @@ internal sealed partial class SymbolResolver(RoslynSession session, WorkspacePat
                 );
             }
 
-            // A container's parameter list is not part of its members' names, as for local functions
             foreach (
                 var declared in Declarations(
                     children,

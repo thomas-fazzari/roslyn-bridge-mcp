@@ -16,8 +16,6 @@ internal static class ResultText
     internal const string INDENT = "  ";
 
     private const int MAXIMUM_FAILURE_MESSAGE_CHARACTERS = 2_000;
-
-    // Room for the lines that close a preview or receipt after its files
     private const int CLOSING_RESERVE = 200;
 
     private static readonly JsonWriterOptions _jsonOptions = new()
@@ -34,7 +32,6 @@ internal static class ResultText
         if ((error is EditFailure { Cause: var cause } ? cause : error) is RpcError rpc)
             text.Append(CultureInfo.InvariantCulture, $" (LSP {rpc.RpcCode})");
 
-        // A failed edit caps its message to leave room for the receipt
         var message =
             error is EditFailure
                 ? error.Message[
@@ -142,7 +139,6 @@ internal static class ResultText
         text.Append('\n');
     }
 
-    // An offset past the last result leaves the page empty, which must not read as no results
     internal static void AppendPageEnd(
         StringBuilder text,
         int total,
@@ -252,9 +248,6 @@ internal static class ResultText
 
     internal static string Finish(StringBuilder text) => text.ToString().TrimEnd('\n');
 
-    /// <summary>
-    /// Appends the lines that fit <paramref name="budget"/>, then the number of the others.
-    /// </summary>
     internal static void AppendCounted(
         StringBuilder text,
         IReadOnlyCollection<string> lines,
@@ -272,9 +265,6 @@ internal static class ResultText
         }
     }
 
-    /// <summary>
-    /// Appends the blocks that fit <paramref name="budget"/> and returns how many it appended.
-    /// </summary>
     internal static int AppendWithin(StringBuilder text, IEnumerable<string> blocks, int budget)
     {
         var shown = 0;

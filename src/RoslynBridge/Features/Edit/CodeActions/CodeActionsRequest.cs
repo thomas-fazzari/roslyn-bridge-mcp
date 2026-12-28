@@ -43,14 +43,8 @@ internal sealed record ListActions(bool All);
 
 internal sealed record ChooseAction(int Index, bool Apply);
 
-/// <summary>
-/// Where the listed code actions apply.
-/// </summary>
 internal readonly union CodeActionScope(Selection, DiagnosticFixes)
 {
-    /// <summary>
-    /// The fixes of <paramref name="diagnostic"/>, or else a selection from the target to the optional end.
-    /// </summary>
     public static Result<CodeActionScope> From(
         string? diagnostic,
         string? symbol,

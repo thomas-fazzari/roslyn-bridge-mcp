@@ -65,9 +65,6 @@ internal sealed class RoslynLocator(
             );
     }
 
-    /// <summary>
-    /// Changes only the child environment, not the bridge's own.
-    /// </summary>
     public static void ApplyDotnetRoot(IDictionary<string, string?> childEnvironment, string root)
     {
         foreach (var variable in _architectureVariables)

@@ -9,12 +9,8 @@ using Microsoft.CodeAnalysis.Text;
 
 namespace RoslynBridge.Extension;
 
-/// <param name="Symbol">The searched symbol in the solution of <paramref name="Variant"/>.</param>
 internal sealed record VariantSymbol(Variant Variant, ISymbol Symbol);
 
-/// <summary>
-/// The uses of a symbol in <c>#if</c> branches that no loaded framework compiles.
-/// </summary>
 /// <param name="Unbound">Places that hold the name, but where Roslyn finds no symbol.</param>
 /// <remarks>
 /// A use that does not write the name, such as an operator or a target-typed <c>new()</c>, is not found.
@@ -193,9 +189,6 @@ internal sealed record InactiveUses(
         return position;
     }
 
-    /// <summary>
-    /// The places of a variant that hold one of <paramref name="names"/> as an identifier that binds to nothing.
-    /// </summary>
     public static async Task<IReadOnlyList<LspLocation>> UnboundAsync(
         Variant variant,
         IReadOnlyList<string> names,
@@ -221,9 +214,6 @@ internal sealed record InactiveUses(
         return unbound;
     }
 
-    /// <summary>
-    /// The places that hold one of <paramref name="names"/>.
-    /// </summary>
     public static async Task<IReadOnlyList<LspLocation>> LocateAsync(
         InactiveSites site,
         IReadOnlyList<string> names,
@@ -295,7 +285,6 @@ internal sealed record InactiveUses(
             .FirstOrDefault();
     }
 
-    // A name in a comment or a string is not code, and a name bound to another symbol is not a use
     private static async Task<bool> IsUnboundAsync(
         Variant variant,
         InactiveSites site,

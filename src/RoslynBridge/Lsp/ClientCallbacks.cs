@@ -15,9 +15,6 @@ internal delegate Task<ApplyWorkspaceEditResult> WorkspaceEditHandler(
     CancellationToken cancellationToken
 );
 
-/// <summary>
-/// Answers the requests of one Roslyn process and keeps the state they report.
-/// </summary>
 internal sealed partial class ClientCallbacks(WorkspacePaths paths, ILogger logger)
 {
     private const int MAXIMUM_LOG_MESSAGE_CHARACTERS = 2048;
@@ -54,7 +51,7 @@ internal sealed partial class ClientCallbacks(WorkspacePaths paths, ILogger logg
     internal LoadProgress? Progress => Volatile.Read(ref _progress).LastOrDefault()?.Progress;
 
     /// <summary>
-    /// The latest load error or warning per project, as of its last load attempt. Roslyn logs no success.
+    /// The latest load error or warning per project, as of its last load attempt. At log level Warning, Roslyn logs no success.
     /// </summary>
     internal ImmutableArray<ProjectIssue> ProjectIssues =>
         [.. Volatile.Read(ref _projectIssues).Values];
@@ -169,7 +166,6 @@ internal sealed partial class ClientCallbacks(WorkspacePaths paths, ILogger logg
     [JsonRpcMethod(LspMethods.WINDOW_SHOW_MESSAGE, UseSingleObjectParameterDeserialization = true)]
     public void ShowMessage(MessageParams parameters) => LogMessage(parameters);
 
-    // An error stays over a later warning of the same project, otherwise the latest issue wins
     private void RecordProjectIssue(string message)
     {
         if (ParseProjectIssue(message) is not { } issue)
@@ -251,9 +247,6 @@ internal sealed partial class ClientCallbacks(WorkspacePaths paths, ILogger logg
         return -1;
     }
 
-    /// <summary>
-    /// A report for an unknown token leaves the progress unchanged.
-    /// </summary>
     private static ImmutableList<TrackedProgress> WithProgress(
         ImmutableList<TrackedProgress> tracked,
         string token,

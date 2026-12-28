@@ -27,7 +27,6 @@ internal sealed partial class NavigateHandler
         if (targeted.IsError(out var typeError, out var targetsType))
             return typeError;
 
-        // A type has no callers, and its implementations are its subtypes
         SymbolAction[] actions = targetsType
             ? [SymbolAction.References, SymbolAction.Subtypes]
             : [SymbolAction.References, SymbolAction.Callers, SymbolAction.Implementation];

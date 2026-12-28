@@ -86,7 +86,6 @@ public sealed partial class RoslynMcpTests
                 """
             );
         beforePunctuation.Should().Be(constant);
-        // The null check changes the flow state of the same parameter
         beforeCheck
             .Should()
             .Be(
@@ -144,7 +143,6 @@ public sealed partial class RoslynMcpTests
                   instantiation Sample.Application.Formatter.Echo<int>(int)
                 """
             );
-        // A symbol from metadata has no declaration to show
         Lines(metadata).Should().Contain("method int.ToString()");
     }
 
@@ -161,7 +159,6 @@ public sealed partial class RoslynMcpTests
             file: JSON_CONTEXT_TEST_FILE
         );
 
-        // The generated declaration is in a path relative to its generator, so it has no position
         Lines(generated)
             .Should()
             .Contain("property Ctx.Default")

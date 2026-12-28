@@ -1,7 +1,6 @@
 #!/usr/bin/env -S pwsh -NoProfile
 #Requires -Version 7.4
 
-# Checks a commit message file against the rules of CONTRIBUTING.md
 param([Parameter(Mandatory)][string] $Path)
 
 $ErrorActionPreference = 'Stop'

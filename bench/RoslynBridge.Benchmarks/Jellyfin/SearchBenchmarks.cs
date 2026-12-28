@@ -6,9 +6,6 @@ using static RoslynBridge.Benchmarks.Jellyfin.JellyfinSymbols;
 
 namespace RoslynBridge.Benchmarks.Jellyfin;
 
-/// <summary>
-/// Symbol search, and errors for names matching no single declaration.
-/// </summary>
 public class SearchBenchmarks : JellyfinBenchmarks
 {
     private const int LIMIT = 250;

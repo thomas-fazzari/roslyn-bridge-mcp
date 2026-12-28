@@ -16,9 +16,6 @@ internal closed record ToolError(string Code, string Message)
 
     public static ToolError Io(string message) => new PlainError(ErrorCodes.IO, message);
 
-    /// <summary>
-    /// A cancellation that reaches a step which must report the files it already wrote.
-    /// </summary>
     public static ToolError Cancelled(OperationCanceledException exception) =>
         new PlainError(ErrorCodes.CANCELLED, exception.Message);
 
@@ -38,9 +35,6 @@ internal closed record ToolError(string Code, string Message)
                 RpcCode: LspErrorCodes.REQUEST_CANCELLED or LspErrorCodes.SERVER_CANCELLED
             };
 
-    /// <summary>
-    /// Whether a file system call failed for a reason outside the bridge, such as a locked or unreadable file.
-    /// </summary>
     public static bool IsIo(Exception exception) =>
         exception is IOException or UnauthorizedAccessException;
 }
@@ -64,22 +58,13 @@ internal sealed record Success
     public static Success Instance { get; } = new();
 }
 
-/// <summary>
-/// The outcome of an operation that returns no value.
-/// </summary>
 internal readonly union Result(Success, ToolError)
 {
     public static Result Success => RoslynBridge.Model.Success.Instance;
 }
 
-/// <summary>
-/// The outcome of an operation that returns a value.
-/// </summary>
 internal readonly union Result<T>(T, ToolError)
 {
-    /// <summary>
-    /// Splits the result so that the value is readable only after the error check.
-    /// </summary>
     public bool IsError([NotNullWhen(true)] out ToolError? error, [MaybeNullWhen(true)] out T value)
     {
         (error, value) = this switch
@@ -136,9 +121,6 @@ internal static class ResultExtensions
 
     extension<T>(Task<Result<T>> task)
     {
-        /// <summary>
-        /// Turns a cancellation into <see cref="ToolError.Cancelled"/>.
-        /// </summary>
         public async Task<Result<T>> OrCancelledAsync()
         {
             try
@@ -154,9 +136,6 @@ internal static class ResultExtensions
 
     extension(Task<Result> task)
     {
-        /// <summary>
-        /// Turns a cancellation into <see cref="ToolError.Cancelled"/>.
-        /// </summary>
         public async Task<Result> OrCancelledAsync()
         {
             try
@@ -171,9 +150,6 @@ internal static class ResultExtensions
     }
 }
 
-/// <summary>
-/// JSON-RPC error codes that LSP defines.
-/// </summary>
 internal static class LspErrorCodes
 {
     internal const int REQUEST_CANCELLED = -32800;

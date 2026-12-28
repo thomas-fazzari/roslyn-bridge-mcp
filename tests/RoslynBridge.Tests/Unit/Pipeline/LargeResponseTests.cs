@@ -19,7 +19,6 @@ public sealed class LargeResponseTests : TempWorkspaceTests
     {
         const int FILE_COUNT = 100;
         const int LINE_COUNT = 50;
-        // Short lines cost more as text than as JSON, so the budget applies to the rendered text
         var changes = new JsonObject();
         for (var index = 0; index < FILE_COUNT; index++)
         {
@@ -88,7 +87,6 @@ public sealed class LargeResponseTests : TempWorkspaceTests
     public async Task ReadOnlyResultOverTheLimitIsReportedAsTooLargeAsync()
     {
         await WriteFileAsync(Root, SOURCE_FILE, SOURCE_TEXT);
-        // One location per file, so each location takes a line of about 160 characters
         var locations = new JsonArray([
             .. Enumerable
                 .Range(0, Paging.MAXIMUM_LIMIT)
@@ -183,7 +181,6 @@ public sealed class LargeResponseTests : TempWorkspaceTests
     public async Task LargeReceiptKeepsExactPathsAndTheTotalCountsAsync()
     {
         const int FILE_COUNT = 200;
-        // Each changed file takes a receipt line of about 210 characters
         var folder = new string('é', 100);
         var files = Enumerable
             .Range(0, FILE_COUNT)

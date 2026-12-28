@@ -63,7 +63,6 @@ public sealed class RenameToolTests : TempWorkspaceTests
         var oldest = await tool.ExecuteAsync(ProposalRequest(proposals[0]), TestCt);
         oldest.Should().BeError(ErrorCodes.INVALID_REQUEST);
 
-        // Each use remembers a new preview, which evicts the oldest remaining proposal
         foreach (var proposal in proposals[^ProposalStore.MAXIMUM_PENDING_PROPOSALS..])
         {
             var response = await tool.ExecuteAsync(ProposalRequest(proposal), TestCt);
@@ -193,7 +192,6 @@ public sealed class RenameToolTests : TempWorkspaceTests
             FakeServer(server =>
             {
                 server.Capabilities = LspCapabilityJson.WillRenameFiles();
-                // The bridge asks for the project contexts only after it wrote the files
                 server.Handle = (method, _) =>
                 {
                     if (method is LspMethods.TEXT_DOCUMENT_GET_PROJECT_CONTEXTS)

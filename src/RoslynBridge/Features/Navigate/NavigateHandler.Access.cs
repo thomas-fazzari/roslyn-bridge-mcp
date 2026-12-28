@@ -54,7 +54,6 @@ internal sealed partial class NavigateHandler
         CancellationToken cancellationToken
     )
     {
-        // definition already gives the declaration, which would read as one more usage
         var response = await session.Connection.ReferencesAsync(
             position,
             includeDeclaration: false,

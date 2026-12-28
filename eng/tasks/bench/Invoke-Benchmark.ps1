@@ -11,7 +11,6 @@ $benchmarkArguments = $args.Count -gt 0 ? $args : @('--filter', '*')
 # Outside the repository, where BenchmarkDotNet would find a second copy of its project
 $sources = [IO.Directory]::CreateTempSubdirectory('roslyn-bridge-bench-').FullName
 
-# Builds a git ref in a temporary worktree, or this checkout when the ref is empty
 function Publish-Bridge([string] $Ref, [string] $Name) {
     $source = '.'
     if ($Ref) {

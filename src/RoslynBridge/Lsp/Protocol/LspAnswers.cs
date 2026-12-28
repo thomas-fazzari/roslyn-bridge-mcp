@@ -3,15 +3,11 @@
 
 namespace RoslynBridge.Lsp.Protocol;
 
-/// <summary>
-/// Reads the LSP answers whose shape varies, so that no record describes them alone.
-/// </summary>
 internal static class LspAnswers
 {
     // VS Code implements these commands itself, so the server has no handler for them
     private const string CLIENT_COMMAND_PREFIX = "roslyn.client.";
 
-    // A location result is null, one location or an array of them
     public static Result<LspLocation[]> ReadLocations(JsonElement? answer) =>
         answer switch
         {
@@ -29,9 +25,6 @@ internal static class LspAnswers
             .All()
             .Map(items => items.ToArray());
 
-    /// <summary>
-    /// Accepts markup, a marked string or an array.
-    /// </summary>
     public static string ReadHover(JsonElement? answer) =>
         HoverText(answer?.Member("contents")).Trim();
 

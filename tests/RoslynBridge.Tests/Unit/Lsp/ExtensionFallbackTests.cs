@@ -351,7 +351,6 @@ public sealed class ExtensionFallbackTests : TempWorkspaceTests
         response.Should().BeError(ErrorCodes.LSP);
     }
 
-    /// <param name="answers">By LSP method. Other methods answer null.</param>
     private static RoslynLauncher Answering(Dictionary<string, JsonNode> answers) =>
         FakeServer(server =>
             server.Handle = (method, _) => Task.FromResult(answers.GetValueOrDefault(method))
@@ -366,7 +365,6 @@ public sealed class ExtensionFallbackTests : TempWorkspaceTests
             Character = 1,
         };
 
-    // The expression handler throws, and the references handler finds one location
     private static Task<JsonNode?> DispatchAnswer(JsonNode? parameters, string foundPath) =>
         parameters?["messageName"]?.GetValue<string>() is RoslynExtension.EXPRESSION_MESSAGE
             ? throw new LocalRpcException("The extension failed.")

@@ -17,7 +17,6 @@ internal static class BenchmarkConfig
 {
     internal const string BASELINE_VARIABLE = "ROSLYN_BRIDGE_BENCH_BASELINE";
 
-    // Each launch reloads the workspace (launch-to-launch variance)
     private const int LAUNCHES = 3;
     private const int WARMUPS = 3;
     private const int ITERATIONS = 20;
@@ -25,13 +24,6 @@ internal static class BenchmarkConfig
     // Finer thresholds claim a precision runs lack (identical builds differed by up to 16% in median)
     private const string SIGNIFICANT_CHANGE = "10%";
 
-    /// <summary>
-    /// Monitoring job with one timed call per iteration.
-    /// </summary>
-    /// <remarks>
-    /// Calls have no steady state. With a baseline, a Mann-Whitney test marks each benchmark
-    /// faster, slower or same.
-    /// </remarks>
     public static IConfig Create()
     {
         var job = Job
@@ -48,7 +40,6 @@ internal static class BenchmarkConfig
             .AddColumnProvider(DefaultColumnProviders.Instance)
             // P95 is also what BenchmarkDotNet adds on its own to some tables, so all tables match
             .AddColumn(StatisticColumn.Median, StatisticColumn.P95, StatisticColumn.Max)
-            // Mean confidence interval (meaningless with slow outliers)
             .HideColumns(Column.Error)
             .AddExporter(MarkdownExporter.GitHub, JsonExporter.FullCompressed)
             // Joined tables share one unit, which defaults to the smallest one (μs)

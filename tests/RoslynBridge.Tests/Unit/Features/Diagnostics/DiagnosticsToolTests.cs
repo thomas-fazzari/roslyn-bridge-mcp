@@ -308,7 +308,7 @@ public sealed class DiagnosticsToolTests : TempWorkspaceTests
         ResponseText(builtInDefault).Should().NotContain(HINT_CODE);
     }
 
-    // a diagnostic is its file, zero-based line and character, LSP severity and code
+    // Line and character are zero-based.
     private static RoslynLauncher DiagnosticServer(
         params (string File, int Line, int Character, int Severity, string Code)[] diagnostics
     ) =>

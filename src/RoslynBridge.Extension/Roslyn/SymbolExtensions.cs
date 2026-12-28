@@ -104,9 +104,6 @@ internal static partial class SymbolExtensions
                     : symbol.Name[(symbol.Name.LastIndexOf('.') + 1)..]
             );
 
-        /// <summary>
-        /// The members that this one overrides or implements.
-        /// </summary>
         public IEnumerable<ISymbol> BaseMembers
         {
             get
@@ -133,9 +130,6 @@ internal static partial class SymbolExtensions
                 _ => null,
             };
 
-        /// <summary>
-        /// The interface members that this member implements on <paramref name="type"/>.
-        /// </summary>
         public IEnumerable<ISymbol> ImplementedMembersOn(INamedTypeSymbol type)
         {
             if (symbol is not (IMethodSymbol or IPropertySymbol or IEventSymbol))
@@ -308,7 +302,6 @@ internal static partial class SymbolExtensions
                 && type.Supertypes.Any(supertype => supertype.IsFromFramework)
             );
 
-        // An assembly outside the base class library, as a host, web or plugin framework ships
         private bool IsFromFramework =>
             !symbol.Locations.Any(location => location.IsInSource)
             && symbol.ContainingAssembly?.Name

@@ -12,9 +12,6 @@ using RoslynBridge.Settings;
 
 namespace RoslynBridge.Routing;
 
-/// <summary>
-/// Adds the workspace parameter to every tool and routes calls to that workspace's services.
-/// </summary>
 internal static class WorkspaceRouter
 {
     internal const string WORKSPACE_PARAMETER = "workspace";
@@ -103,7 +100,6 @@ internal static class WorkspaceRouter
         };
     }
 
-    // Status starts no Roslyn process and must never evict a workspace.
     private static bool IsStatus(CallToolRequestParams call) =>
         string.Equals(call.Name, ServerTool.Name, StringComparison.Ordinal)
         && call.Arguments?.TryGetValue("action", out var action) == true

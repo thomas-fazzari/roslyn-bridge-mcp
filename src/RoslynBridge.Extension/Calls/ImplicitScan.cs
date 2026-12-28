@@ -11,9 +11,6 @@ using Microsoft.CodeAnalysis.Text;
 
 namespace RoslynBridge.Extension;
 
-/// <summary>
-/// Syntaxes that can hide a call of a member without naming it.
-/// </summary>
 [Flags]
 internal enum ImplicitScan
 {
@@ -29,14 +26,8 @@ internal enum ImplicitScan
     /// </summary>
     AwaitForEach = 1 << 1,
 
-    /// <summary>
-    /// The awaiter members of an await expression.
-    /// </summary>
     Await = 1 << 2,
 
-    /// <summary>
-    /// The DisposeAsync of an await using.
-    /// </summary>
     AwaitUsing = 1 << 3,
 
     /// <summary>
@@ -49,19 +40,10 @@ internal enum ImplicitScan
     /// </summary>
     CompoundOperator = 1 << 5,
 
-    /// <summary>
-    /// The Deconstruct of a positional pattern.
-    /// </summary>
     PositionalPattern = 1 << 6,
 
-    /// <summary>
-    /// A method that a query expression translates to.
-    /// </summary>
     Query = 1 << 7,
 
-    /// <summary>
-    /// The ctor and the Append methods of an interpolated string handler.
-    /// </summary>
     InterpolatedString = 1 << 8,
 
     /// <summary>
@@ -70,9 +52,6 @@ internal enum ImplicitScan
     ImplicitIndex = 1 << 9,
 }
 
-/// <summary>
-/// Decides from the target alone which syntax can call it implicitly, without binding any code.
-/// </summary>
 /// <remarks>
 /// A scan may find nothing, but it must never miss a call, so that an ordinary member costs nothing extra.
 /// </remarks>
@@ -93,7 +72,6 @@ internal static class ImplicitScans
         "Cast",
     }.ToFrozenSet(StringComparer.Ordinal);
 
-    // A document without any of the strings of a scan holds no candidate of it
     // No string means any document may
     private static readonly (ImplicitScan Scan, string[] Markers)[] _markers =
     [
@@ -248,7 +226,6 @@ internal static class ImplicitScans
         // An unsealed type can have an enumerator subtype, and a sealed one can inherit Current or MoveNext
         private bool CanBeEnumerator => type is not null && (!type.IsSealed || type.IsEnumerator);
 
-        // A Current property with MoveNext, or an IEnumerator, on the type or its bases
         public bool IsEnumerator =>
             type is not null
             && (
@@ -263,7 +240,6 @@ internal static class ImplicitScans
                     .Any(contract => contract.Name is "IEnumerator" or "IAsyncEnumerator")
             );
 
-        // An IsCompleted property with GetResult, or an INotifyCompletion, on the type or its bases
         private bool IsAwaiter =>
             type is not null
             && (
@@ -288,7 +264,6 @@ internal static class ImplicitScans
                 is true;
     }
 
-    // Null when a selected scan has no marker
     private static SearchValues<string>? Markers(ImplicitScan scans)
     {
         var selected = _markers.Where(marker => scans.HasFlag(marker.Scan)).ToList();

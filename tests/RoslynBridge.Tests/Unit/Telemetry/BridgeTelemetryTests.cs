@@ -23,7 +23,6 @@ public sealed class BridgeTelemetryTests
         bool expected
     )
     {
-        // An endpoint inherited from the MCP client must not be enough
         var environment = new Hashtable(StringComparer.Ordinal)
         {
             [ENDPOINT] = "http://localhost:4318",

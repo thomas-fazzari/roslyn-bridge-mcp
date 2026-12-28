@@ -3,12 +3,6 @@
 
 namespace RoslynBridge.Benchmarks.Jellyfin;
 
-/// <summary>
-/// Benchmark inputs in Jellyfin v12.4.
-/// </summary>
-/// <remarks>
-/// Each is the heaviest case of a central type. Counts come from the bridge.
-/// </remarks>
 internal static class JellyfinSymbols
 {
     // Most referenced ILibraryManager method (152 refs)

@@ -9,7 +9,6 @@ using static RoslynBridge.Tests.Unit.TestHelpers;
 
 namespace RoslynBridge.Tests.Integration.Roslyn;
 
-// Reads the text results the bridge returns
 public sealed partial class RoslynMcpTests
 {
     private static LspRequest ApplyProposal(LspAction action, string preview) =>
@@ -71,14 +70,12 @@ public sealed partial class RoslynMcpTests
         );
     }
 
-    // The lines of one section, up to the next section header
     private static IEnumerable<string> Section(string[] lines, string name) =>
         lines
             .SkipWhile(line => !string.Equals(line, "## " + name, StringComparison.Ordinal))
             .Skip(1)
             .TakeWhile(line => !line.StartsWith("## ", StringComparison.Ordinal));
 
-    // A symbol line ends with the name after its location and kind
     private static string SymbolName(string line)
     {
         var parts = line.TrimStart().Split(' ', 3);

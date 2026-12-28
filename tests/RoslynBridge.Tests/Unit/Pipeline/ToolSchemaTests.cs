@@ -22,7 +22,6 @@ public sealed partial class ToolSchemaTests
         .. _tools.Values.SelectMany(tool => Schemas(tool.InputSchema)),
     ];
 
-    // An LSP method name in the lsp tool description
     private static readonly string[] _otherCamelCaseWords = ["executeCommand"];
 
     public static TheoryData<string> QueryTools =>
@@ -50,7 +49,7 @@ public sealed partial class ToolSchemaTests
         annotations.DestructiveHint.Should().BeTrue();
     }
 
-    // Claude Code truncates server instructions at 2,048 characters, and Codex may keep only the first 512
+    // Claude Code truncates at 2,048 characters before v2.1.296. Codex asks for a self-contained first 512
     [Fact]
     public void ServerInstructionsFitClientLimits()
     {

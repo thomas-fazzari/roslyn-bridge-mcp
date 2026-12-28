@@ -15,9 +15,6 @@ internal sealed partial class WorkspaceEditService(WorkspacePaths paths)
     private const int MAXIMUM_EDIT_BYTES = 64 * BYTES_PER_MEBIBYTE;
     private const int MAXIMUM_EDITED_FILES = 256;
 
-    /// <summary>
-    /// Computes the new content of every file that <paramref name="edit"/> touches, without a write.
-    /// </summary>
     public async Task<Result<PlannedEdit>> PlanAsync(
         WorkspaceEdit edit,
         WorkspaceSnapshot snapshot,
@@ -76,9 +73,6 @@ internal sealed partial class WorkspaceEditService(WorkspacePaths paths)
                 ));
     }
 
-    /// <summary>
-    /// The new texts of the C# files that <paramref name="planned"/> changes.
-    /// </summary>
     public static Result<IReadOnlyList<EditedFile>> EditedFiles(PlannedEdit planned)
     {
         var described = planned
@@ -656,9 +650,6 @@ internal sealed partial class WorkspaceEditService(WorkspacePaths paths)
     );
 }
 
-/// <summary>
-/// The files an edit touches, with their new content. Shared by the check, the preview and the write.
-/// </summary>
 internal sealed record PlannedEdit(List<EditedDocument> Documents, WorkspaceSnapshot Snapshot);
 
 internal sealed record EditPreview(IReadOnlyList<FilePreview> Files, WorkspaceSnapshot Snapshot);

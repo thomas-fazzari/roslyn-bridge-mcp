@@ -7,9 +7,6 @@ using Microsoft.CodeAnalysis.FindSymbols;
 
 namespace RoslynBridge.Extension;
 
-/// <summary>
-/// The method, property or event at a position, whose callers or callees the extension finds.
-/// </summary>
 internal readonly record struct CallableTarget(ISymbol Symbol, Solution Solution)
 {
     public static async Task<CallableTarget?> FindAsync(
@@ -31,7 +28,7 @@ internal readonly record struct CallableTarget(ISymbol Symbol, Solution Solution
             position,
             cancellationToken
         );
-        // callHierarchy keeps handling the other symbols, such as fields and types
+        // callHierarchy keeps handling the other symbols, such as fields
         if (symbol?.Kind is not (SymbolKind.Method or SymbolKind.Property or SymbolKind.Event))
             return null;
 

@@ -5,12 +5,6 @@ using BenchmarkDotNet.Attributes;
 
 namespace RoslynBridge.Benchmarks.Jellyfin;
 
-/// <summary>
-/// From process start to a loaded workspace.
-/// </summary>
-/// <remarks>
-/// Shutdown runs outside the timed call.
-/// </remarks>
 [WarmupCount(1)]
 [IterationCount(5)]
 public class StartupBenchmarks : IAsyncDisposable

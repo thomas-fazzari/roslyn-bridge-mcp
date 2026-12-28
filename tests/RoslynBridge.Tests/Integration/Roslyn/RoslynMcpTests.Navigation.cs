@@ -170,7 +170,6 @@ public sealed partial class RoslynMcpTests
     [Fact(Explicit = true, Timeout = TEST_TIMEOUT_MILLISECONDS)]
     public async Task NavigatesAHierarchyFromAUsageLikeFromItsDeclarationAsync()
     {
-        // greeter.Greet("world") in Consumer.cs, and Bump(ref Total) in Counter.cs
         const int GREET_LINE = 7;
         const int GREET_CHARACTER = 59;
         const string COUNTER_FILE = "Application/Counter.cs";

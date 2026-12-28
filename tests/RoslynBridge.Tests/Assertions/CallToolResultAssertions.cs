@@ -8,9 +8,6 @@ using static RoslynBridge.Tests.Unit.TestHelpers;
 
 namespace RoslynBridge.Tests.Assertions;
 
-/// <summary>
-/// A failure message includes the response text.
-/// </summary>
 [CustomAssertions]
 internal sealed class CallToolResultAssertions(
     CallToolResult subject,

@@ -12,7 +12,6 @@ namespace RoslynBridge.Lsp;
 /// <summary>
 /// The JSON-RPC connection to one Roslyn process, which it stops when disposed.
 /// </summary>
-/// <param name="callbacks">Answers the requests of Roslyn.</param>
 internal sealed partial class RoslynRpc(
     IRoslynServer server,
     TimeSpan requestTimeout,
@@ -209,6 +208,7 @@ internal sealed partial class RoslynRpc(
             return await rpc.InvokeWithParameterObjectAsync<T?>(method, parameters, timeout.Token);
         }
         // StreamJsonRpc turns a RequestCancelled answer into a cancellation of the call
+        // https://microsoft.github.io/vs-streamjsonrpc/docs/exceptions.html
         catch (OperationCanceledException) when (!timeout.IsCancellationRequested)
         {
             return new RpcError(

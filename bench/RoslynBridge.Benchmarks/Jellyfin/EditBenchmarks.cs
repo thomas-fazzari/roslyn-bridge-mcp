@@ -6,12 +6,6 @@ using static RoslynBridge.Benchmarks.Jellyfin.JellyfinSymbols;
 
 namespace RoslynBridge.Benchmarks.Jellyfin;
 
-/// <summary>
-/// Edit previews.
-/// </summary>
-/// <remarks>
-/// Applying would modify the repository.
-/// </remarks>
 public class EditBenchmarks : JellyfinBenchmarks
 {
     // 50 files

@@ -8,9 +8,6 @@ namespace RoslynBridge.Model;
 /// </summary>
 internal readonly record struct SourcePosition(int Line, int Character);
 
-/// <summary>
-/// A position in a workspace file or in an external or generated document.
-/// </summary>
 internal readonly record struct SourceLocation(LocationFile File, SourcePosition Position)
 {
     /// <summary>
