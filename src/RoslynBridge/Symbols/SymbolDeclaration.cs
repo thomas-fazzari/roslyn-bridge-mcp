@@ -25,12 +25,12 @@ internal sealed record SymbolDeclaration(
 {
     public SourcePosition Position => new(Line, Character);
 
-    public SourceLocation Location => new(new LocationFile.Workspace(File), Position);
+    public SourceLocation Location => new(new WorkspaceLocationFile(File), Position);
 
     public SymbolItem ToItem() =>
         new(Name, LspSymbolKinds.Name(Kind))
         {
-            File = new LocationFile.Workspace(File),
+            File = new WorkspaceLocationFile(File),
             Position = Position,
         };
 }

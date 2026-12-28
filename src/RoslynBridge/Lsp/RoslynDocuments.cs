@@ -204,7 +204,7 @@ internal sealed partial class RoslynDocuments(
 
         return await ReadLocalDocumentAsync(path, listings, cancellationToken) switch
         {
-            LocalDocument.Ready(var stamp, var text) => await SendDidOpenAsync(
+            ReadyDocument(var stamp, var text) => await SendDidOpenAsync(
                 path,
                 uri,
                 stamp,
@@ -214,11 +214,11 @@ internal sealed partial class RoslynDocuments(
                 is ToolError openError
                 ? openError
                 : uri,
-            LocalDocument.Missing => ToolError.InvalidRequest(
+            MissingDocument => ToolError.InvalidRequest(
                 $"The file does not exist: {path.RelativePath}"
             ),
-            LocalDocument.Oversized => _oversizedDocument,
-            LocalDocument.Unreadable(var error) => error,
+            OversizedDocument => _oversizedDocument,
+            UnreadableDocument(var error) => error,
         };
     }
 
@@ -282,10 +282,10 @@ internal sealed partial class RoslynDocuments(
     )
     {
         if (paths.Recheck(path, listings) is ToolError linkError)
-            return new LocalDocument.Unreadable(linkError);
+            return new UnreadableDocument(linkError);
 
         if (FileStamp.Read(path) is not { } stamp)
-            return LocalDocument.Missing.Instance;
+            return MissingDocument.Instance;
 
         return await ReadDocumentAsync(path, stamp, cancellationToken);
     }
@@ -322,10 +322,10 @@ internal sealed partial class RoslynDocuments(
             {
                 var count = await reader.ReadAsync(buffer, cancellationToken);
                 if (count == 0)
-                    return new LocalDocument.Ready(stamp, builder.ToString());
+                    return new ReadyDocument(stamp, builder.ToString());
 
                 if (builder.Length + count > MAXIMUM_DOCUMENT_CHARACTERS)
-                    return LocalDocument.Oversized.Instance;
+                    return OversizedDocument.Instance;
 
                 builder.Append(buffer, 0, count);
             }
@@ -333,11 +333,11 @@ internal sealed partial class RoslynDocuments(
         catch (Exception exception)
             when (exception is FileNotFoundException or DirectoryNotFoundException)
         {
-            return LocalDocument.Missing.Instance;
+            return MissingDocument.Instance;
         }
         catch (Exception exception) when (ToolError.IsIo(exception))
         {
-            return new LocalDocument.Unreadable(ToolError.Io(exception.Message));
+            return new UnreadableDocument(ToolError.Io(exception.Message));
         }
     }
 
@@ -355,18 +355,18 @@ internal sealed partial class RoslynDocuments(
 
         return await ReadDocumentAsync(path, stamp, cancellationToken) switch
         {
-            LocalDocument.Missing => await CloseAsync(path, cancellationToken),
-            LocalDocument.Oversized => await CloseSkippedAsync(
+            MissingDocument => await CloseAsync(path, cancellationToken),
+            OversizedDocument => await CloseSkippedAsync(
                 path,
                 () => LogOversizedDocument(logger, path.FullPath),
                 cancellationToken
             ),
-            LocalDocument.Unreadable(var error) => await CloseSkippedAsync(
+            UnreadableDocument(var error) => await CloseSkippedAsync(
                 path,
                 () => LogUnreadableDocument(logger, path.FullPath, error.Message),
                 cancellationToken
             ),
-            LocalDocument.Ready(_, var text) => await SendDidChangeAsync(
+            ReadyDocument(_, var text) => await SendDidChangeAsync(
                 path,
                 document,
                 stamp,
@@ -431,14 +431,12 @@ internal sealed partial class RoslynDocuments(
         // Opening the document sends its saved text in order, unlike asynchronous watched-file notifications
         return await ReadLocalDocumentAsync(path, paths.Listings(), cancellationToken) switch
         {
-            LocalDocument.Missing => Result.Success,
-            LocalDocument.Oversized => SkipClosed(() =>
-                LogOversizedDocument(logger, path.FullPath)
-            ),
-            LocalDocument.Unreadable(var error) => SkipClosed(() =>
+            MissingDocument => Result.Success,
+            OversizedDocument => SkipClosed(() => LogOversizedDocument(logger, path.FullPath)),
+            UnreadableDocument(var error) => SkipClosed(() =>
                 LogUnreadableDocument(logger, path.FullPath, error.Message)
             ),
-            LocalDocument.Ready(var stamp, var text) => await SendDidOpenAsync(
+            ReadyDocument(var stamp, var text) => await SendDidOpenAsync(
                 path,
                 path.ToUri(),
                 stamp,
@@ -497,22 +495,30 @@ internal sealed partial class RoslynDocuments(
     )]
     private static partial void LogUnreadableDocument(ILogger logger, string path, string reason);
 
-    private closed record LocalDocument
+    private sealed record ReadyDocument(FileStamp Stamp, string Text);
+
+    private sealed record MissingDocument
     {
-        public sealed record Ready(FileStamp Stamp, string Text) : LocalDocument;
+        private MissingDocument() { }
 
-        public sealed record Missing : LocalDocument
-        {
-            public static Missing Instance { get; } = new();
-        }
-
-        public sealed record Oversized : LocalDocument
-        {
-            public static Oversized Instance { get; } = new();
-        }
-
-        public sealed record Unreadable(ToolError Error) : LocalDocument;
+        public static MissingDocument Instance { get; } = new();
     }
+
+    private sealed record OversizedDocument
+    {
+        private OversizedDocument() { }
+
+        public static OversizedDocument Instance { get; } = new();
+    }
+
+    private sealed record UnreadableDocument(ToolError Error);
+
+    private readonly union LocalDocument(
+        ReadyDocument,
+        MissingDocument,
+        OversizedDocument,
+        UnreadableDocument
+    );
 
     private sealed record OpenDocument(
         string Text,

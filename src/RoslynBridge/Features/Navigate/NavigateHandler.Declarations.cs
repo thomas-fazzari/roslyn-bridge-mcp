@@ -18,11 +18,15 @@ internal sealed partial class NavigateHandler
     /// Declarations that do not fit the response budget are left out and counted.
     /// </summary>
     private async Task<Result<SourceParts>> SourceAsync(
-        NavigateRequest request,
+        SourceRequest request,
         CancellationToken cancellationToken
     )
     {
-        var declarations = await DeclarationsAsync(request, cancellationToken);
+        var declarations = await DeclarationsAsync(
+            request.Target,
+            preferTypes: false,
+            cancellationToken
+        );
         if (declarations.IsError(out var error, out var found))
             return error;
 
@@ -57,14 +61,18 @@ internal sealed partial class NavigateHandler
     }
 
     /// <summary>
-    /// With <see cref="NavigateRequest.Inherited"/>, the members of workspace base classes follow.
+    /// With <see cref="MembersRequest.Inherited"/>, the members of workspace base classes follow.
     /// </summary>
     private async Task<Result<TypeMembers>> MembersAsync(
-        NavigateRequest request,
+        MembersRequest request,
         CancellationToken cancellationToken
     )
     {
-        var declarations = await DeclarationsAsync(request, cancellationToken);
+        var declarations = await DeclarationsAsync(
+            request.Target,
+            preferTypes: true,
+            cancellationToken
+        );
         if (declarations.IsError(out var error, out var found))
             return error;
 
@@ -213,25 +221,19 @@ internal sealed partial class NavigateHandler
     }
 
     private async Task<Result<List<SymbolDeclaration>>> DeclarationsAsync(
-        NavigateRequest request,
+        DeclarationTarget target,
+        bool preferTypes,
         CancellationToken cancellationToken
     ) =>
-        request.Target switch
+        target switch
         {
             NamedSymbol named => await resolver.ResolveAsync(
                 named.Symbol,
                 named.File,
-                request.Lookup.PrefersTypes,
+                preferTypes,
                 cancellationToken
             ),
-            DeclarationLine line => await DeclarationAtAsync(
-                line,
-                request.Lookup.PrefersTypes,
-                cancellationToken
-            ),
-            SymbolAt or ResolvedAt => throw new UnreachableException(
-                "Source and members take a declaration line."
-            ),
+            DeclarationLine line => await DeclarationAtAsync(line, preferTypes, cancellationToken),
         };
 
     private async Task<Result<List<SymbolDeclaration>>> DeclarationAtAsync(

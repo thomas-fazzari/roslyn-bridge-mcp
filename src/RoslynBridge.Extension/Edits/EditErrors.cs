@@ -26,7 +26,7 @@ internal static class EditErrors
     public static async Task<IReadOnlyList<BrokenCode>> NewErrorsAsync(
         IEnumerable<Document> before,
         Document after,
-        string origin,
+        CodeOrigin origin,
         CancellationToken cancellationToken
     )
     {
@@ -72,7 +72,7 @@ internal static class EditErrors
 
     private static async Task<IReadOnlyList<BrokenCode>> ErrorsAsync(
         Document document,
-        string origin,
+        CodeOrigin origin,
         CancellationToken cancellationToken
     )
     {

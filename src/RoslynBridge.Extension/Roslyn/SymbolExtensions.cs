@@ -319,7 +319,7 @@ internal static partial class SymbolExtensions
         /// <summary>
         /// Null for a symbol without a declaration in a file. Prefers a part in <paramref name="files"/>.
         /// </summary>
-        public CallItem? ToDeclarationItem(
+        public SymbolEntry? ToDeclarationItem(
             IReadOnlySet<string> files,
             CancellationToken cancellationToken
         )
@@ -338,7 +338,7 @@ internal static partial class SymbolExtensions
                 return null;
             }
 
-            var declaration = reference.GetSyntax(cancellationToken).WholeDeclaration;
+            var declaration = reference.GetSyntax(cancellationToken);
             return symbol.ItemAt(declaration, path, shown: symbol);
         }
 
@@ -346,19 +346,16 @@ internal static partial class SymbolExtensions
         /// An item that names <paramref name="shown"/> and has the location of <paramref name="declaration"/>,
         /// which declares this symbol.
         /// </summary>
-        public CallItem ItemAt(SyntaxNode declaration, string path, ISymbol shown)
+        public SymbolEntry ItemAt(SyntaxNode declaration, string path, ISymbol shown)
         {
-            var whole = declaration.GetLocation();
             var name = symbol.Locations.FirstOrDefault(location =>
                 location.SourceTree == declaration.SyntaxTree
                 && declaration.Span.Contains(location.SourceSpan)
             );
-            return new CallItem(
+            return new SymbolEntry(
                 shown.MemberName,
                 shown.LspKind,
-                path.ToLspUri(),
-                whole.ToLspRange(),
-                (name ?? whole).ToLspRange()
+                new LspLocation(path.ToLspUri(), (name ?? declaration.GetLocation()).ToLspRange())
             );
         }
     }

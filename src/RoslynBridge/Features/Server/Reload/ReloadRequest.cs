@@ -8,5 +8,5 @@ namespace RoslynBridge.Features.Server.Reload;
 internal sealed record ReloadRequest : ToolRequest
 {
     public override CallPolicy Policy =>
-        new(LspAction.Reload, ServerPreparation.None, MayRestart: true);
+        new QueuedCall(LspAction.Reload, ServerPreparation.None, MayRestart: true);
 }

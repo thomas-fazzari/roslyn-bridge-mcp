@@ -31,15 +31,7 @@ internal sealed record BridgeOptions
     /// </summary>
     public FrozenSet<string> Exclude { get; init; } = [];
 
-    /// <summary>
-    /// A full path. Null lets Roslyn find what to load.
-    /// </summary>
-    public string? Solution { get; init; }
-
-    /// <summary>
-    /// Full paths. Empty lets Roslyn find what to load.
-    /// </summary>
-    public IReadOnlyList<string> Projects { get; init; } = [];
+    public WorkspaceLoad Load { get; init; } = AutomaticLoad.Instance;
 
     /// <summary>
     /// Null uses the built-in default.
@@ -64,19 +56,20 @@ internal sealed record BridgeOptions
             Exclude = (settings.Exclude ?? [])
                 .Concat(arguments.Exclude)
                 .ToFrozenSet(StringComparer.Ordinal),
-            Solution = FullPath(arguments, settings.Solution),
-            Projects =
-            [
-                .. (settings.Projects ?? []).Select(project =>
-                    Path.GetFullPath(project, arguments.WorkspaceRoot)
-                ),
-            ],
+            Load = LoadFrom(arguments.WorkspaceRoot, settings),
             DiagnosticsSeverity = settings.Diagnostics?.Severity,
         };
 
     private static TimeSpan? Seconds(int? seconds) =>
         seconds is { } value ? TimeSpan.FromSeconds(value) : null;
 
-    private static string? FullPath(LaunchArguments arguments, string? path) =>
-        path is null ? null : Path.GetFullPath(path, arguments.WorkspaceRoot);
+    private static WorkspaceLoad LoadFrom(string root, ProjectSettings settings)
+    {
+        if (settings.Solution is { } solution)
+            return new SolutionLoad(Path.GetFullPath(solution, root));
+
+        return settings.Projects is { Length: > 0 } projects
+            ? new ProjectsLoad([.. projects.Select(project => Path.GetFullPath(project, root))])
+            : AutomaticLoad.Instance;
+    }
 }

@@ -112,27 +112,15 @@ internal sealed partial class RoslynSession(
     public async Task<Result> EnsureStartedAsync(CancellationToken cancellationToken)
     {
         await StartLoadingAsync();
-        var state = _state;
-        if (state is Ready)
-            return Result.Success;
-
-        var startup = LoadOf(state)?.Startup
-            ?? throw new InvalidOperationException("The Roslyn session is not started.");
-        try
+        return _state switch
         {
-            return await startup.WaitAsync(
-                settings.CurrentValue.StartupTimeout,
-                time,
-                cancellationToken
-            );
-        }
-        catch (TimeoutException)
-        {
-            // Load may finish between the timeout and this check
-            return startup.IsCompleted
-                ? await startup
-                : new ToolError(ErrorCodes.LOADING, LoadingMessage(_state.Progress));
-        }
+            Ready => Result.Success,
+            Loading { Load: var load } => await WaitForLoadAsync(load, cancellationToken),
+            Failed { Load: var load } => await WaitForLoadAsync(load, cancellationToken),
+            Stopped or Disposed => throw new InvalidOperationException(
+                "The Roslyn session is not started."
+            ),
+        };
     }
 
     public async Task<Result> ReloadAsync(CancellationToken cancellationToken)
@@ -200,6 +188,32 @@ internal sealed partial class RoslynSession(
         return started;
     }
 
+    private async Task<Result> WaitForLoadAsync(
+        SessionLoad load,
+        CancellationToken cancellationToken
+    )
+    {
+        var startup = load.Startup;
+        try
+        {
+            return await startup.WaitAsync(
+                settings.CurrentValue.StartupTimeout,
+                time,
+                cancellationToken
+            );
+        }
+        catch (TimeoutException)
+        {
+            // Load may finish between the timeout and this check
+            return startup.IsCompleted
+                ? await startup
+                : new PlainError(
+                    ErrorCodes.LOADING,
+                    LoadingMessage((_state as Initializing)?.Connection.Progress)
+                );
+        }
+    }
+
     private static string LoadingMessage(LoadProgress? progress)
     {
         const string LOADING = "Roslyn is still loading the workspace.";
@@ -223,23 +237,10 @@ internal sealed partial class RoslynSession(
 
     private RoslynConnection? CurrentConnection => _state.CurrentConnection;
 
-    private static SessionLoad? LoadOf(SessionState state) =>
-        state switch
-        {
-            Launching { Load: var load } => load,
-            Initializing { Load: var load } => load,
-            Failed { Load: var load } => load,
-            Stopped or Ready or Disposed => null,
-        };
-
     // Ignores a load that has failed, or that Stop or Reload has replaced since it began
     private void Advance(CancellationTokenSource cancellation, Func<SessionLoad, SessionState> next)
     {
-        var state = _state;
-        if (state is not (Launching or Initializing) || LoadOf(state) is not { } load)
-            return;
-
-        if (load.Cancellation == cancellation)
+        if (_state is Loading { Load: var load } && load.Cancellation == cancellation)
             _state = next(load);
     }
 
@@ -255,8 +256,7 @@ internal sealed partial class RoslynSession(
 
     private async Task StopAsync()
     {
-        var state = _state;
-        if (state is Launching or Initializing && LoadOf(state) is { } load)
+        if (_state is Loading { Load: var load })
         {
             await load.Cancellation.CancelAsync();
             try
@@ -274,8 +274,15 @@ internal sealed partial class RoslynSession(
 
     private async Task StopConnectionAsync()
     {
-        var connection = CurrentConnection;
-        LoadOf(_state)?.Cancellation.Dispose();
+        var state = _state;
+        var connection = state.CurrentConnection;
+        var unfinished = state switch
+        {
+            Loading { Load: var load } => load,
+            Failed { Load: var load } => load,
+            Stopped or Ready or Disposed => null,
+        };
+        unfinished?.Cancellation.Dispose();
 
         _state = new Stopped();
         if (connection is not null)
@@ -303,7 +310,7 @@ internal sealed partial class RoslynSession(
 
 internal closed record SessionState
 {
-    internal bool IsLoading => this is Launching or Initializing;
+    internal bool IsLoading => this is Loading;
 
     internal RoslynConnection? CurrentConnection =>
         this switch
@@ -313,25 +320,20 @@ internal closed record SessionState
             Stopped or Launching or Failed or Disposed => null,
         };
 
-    internal LoadProgress? Progress =>
-        this switch
-        {
-            Initializing { Connection.Progress: var progress } => progress,
-            Stopped or Launching or Ready or Failed or Disposed => null,
-        };
-
     internal sealed record Stopped : SessionState;
+
+    internal closed record Loading(SessionLoad Load) : SessionState;
 
     /// <summary>
     /// The load has no connection. It starts Roslyn, or stops a connection that failed to load.
     /// </summary>
-    internal sealed record Launching(SessionLoad Load) : SessionState;
+    internal sealed record Launching(SessionLoad Load) : Loading(Load);
 
     /// <summary>
     /// Roslyn runs and loads the workspace.
     /// </summary>
     internal sealed record Initializing(SessionLoad Load, RoslynConnection Connection)
-        : SessionState;
+        : Loading(Load);
 
     internal sealed record Ready(RoslynConnection Connection) : SessionState;
 

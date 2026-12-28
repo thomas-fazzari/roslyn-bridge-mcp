@@ -17,27 +17,64 @@ internal sealed record FileDiagnostics(string File, IReadOnlyList<Diagnostic> Di
 /// <param name="Example">The first diagnostic with the code, in file and position order.</param>
 internal sealed record CodeSummary(int Count, string File, Diagnostic Example);
 
-/// <param name="Codes">In a summary, one entry per code. They replace the files.</param>
+internal sealed record FileListing(IReadOnlyList<FileDiagnostics> Files);
+
+internal sealed record CodeListing(IReadOnlyList<CodeSummary> Codes, int Total);
+
+internal readonly union DiagnosticListing(FileListing, CodeListing);
+
 /// <param name="Total">Diagnostics at the selected severity, before paging.</param>
 /// <param name="BelowSeverity">Diagnostics left out by the severity filter.</param>
 /// <param name="MiscellaneousFiles">Files outside every project. They get no semantic diagnostics.</param>
-/// <param name="CodeCount">Codes before paging, counted in a summary only.</param>
 internal sealed record DiagnosticReport(
     int FilesChecked,
-    IReadOnlyList<FileDiagnostics> Files,
-    IReadOnlyList<CodeSummary> Codes,
+    DiagnosticListing Listing,
     int FilesWithDiagnostics,
     int Total,
     int BelowSeverity,
     int? NextOffset,
     IReadOnlyList<string> MiscellaneousFiles,
-    int CodeCount,
     bool FilteredByIds
 ) : ToolResult
 {
     internal override void Write(StringBuilder text, int budget)
     {
-        foreach (var file in Files)
+        var (total, noun) = Listing switch
+        {
+            FileListing { Files: var files } => AppendFiles(text, files),
+            CodeListing listing => AppendCodes(text, listing),
+        };
+
+        text.Append(Count(FilesChecked, "file", "files"))
+            .Append(" checked, ")
+            .Append(
+                Total == 0
+                    ? "no diagnostics"
+                    : $"{Count(Total, "diagnostic", "diagnostics")} in {Count(FilesWithDiagnostics, "file", "files")}"
+            );
+        if (BelowSeverity > 0)
+            text.Append(CultureInfo.InvariantCulture, $", {BelowSeverity} below the severity");
+
+        if (FilteredByIds)
+            text.Append(", filtered by ids");
+
+        text.Append('\n');
+        AppendTruncation(text, total, noun, NextOffset);
+
+        if (MiscellaneousFiles.Count > 0)
+        {
+            text.Append("incomplete: not in a project, no semantic diagnostics: ")
+                .AppendJoin(' ', MiscellaneousFiles)
+                .Append('\n');
+        }
+    }
+
+    private (int Total, string Noun) AppendFiles(
+        StringBuilder text,
+        IReadOnlyList<FileDiagnostics> files
+    )
+    {
+        foreach (var file in files)
         {
             text.Append(file.File).Append('\n');
             foreach (var diagnostic in file.Diagnostics)
@@ -53,7 +90,12 @@ internal sealed record DiagnosticReport(
             }
         }
 
-        foreach (var summary in Codes)
+        return (Total, "diagnostics");
+    }
+
+    private static (int Total, string Noun) AppendCodes(StringBuilder text, CodeListing listing)
+    {
+        foreach (var summary in listing.Codes)
         {
             var example = summary.Example;
             if (example.Code is { } code)
@@ -70,28 +112,6 @@ internal sealed record DiagnosticReport(
                 .Append('\n');
         }
 
-        text.Append(Count(FilesChecked, "file", "files"))
-            .Append(" checked, ")
-            .Append(
-                Total == 0
-                    ? "no diagnostics"
-                    : $"{Count(Total, "diagnostic", "diagnostics")} in {Count(FilesWithDiagnostics, "file", "files")}"
-            );
-        if (BelowSeverity > 0)
-            text.Append(CultureInfo.InvariantCulture, $", {BelowSeverity} below the severity");
-
-        if (FilteredByIds)
-            text.Append(", filtered by ids");
-
-        text.Append('\n');
-        var (total, noun) = CodeCount > 0 ? (CodeCount, "codes") : (Total, "diagnostics");
-        AppendTruncation(text, total, noun, NextOffset);
-
-        if (MiscellaneousFiles.Count > 0)
-        {
-            text.Append("incomplete: not in a project, no semantic diagnostics: ")
-                .AppendJoin(' ', MiscellaneousFiles)
-                .Append('\n');
-        }
+        return (listing.Total, "codes");
     }
 }

@@ -632,7 +632,7 @@ file operation, in order:
 applied: 2 files, 2 operations, Roslyn synchronized
 change src/Calculator.cs
 change src/Program.cs
-The status is applied, partially applied or not applied. "Roslyn synchronized"
+The status is applied or partially applied. "Roslyn synchronized"
 reports a successful Roslyn refresh. Commands add "command executed" and their
 result. On a later failure, the response starts with "error CODE: message" and
 "failed step: STEP", with the failed path and operation when known, and then
@@ -700,6 +700,11 @@ While loading, a progress line follows the loading line when Roslyn reports
 progress, such as "progress: Loading Calculator.slnx 40%". It has no
 percentage when Roslyn reports none. The loading error repeats the progress in
 its message.
+
+When the last load failed, a line follows the loading line:
+load failed: MESSAGE
+MESSAGE is the first line of the error, cut at 300 characters. The next call
+that needs Roslyn starts a new load. The line goes away when that load starts.
 
 When Roslyn reports a problem while it loads a project, lines follow the
 other status lines:

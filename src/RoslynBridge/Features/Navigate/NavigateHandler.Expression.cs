@@ -21,23 +21,52 @@ internal sealed partial class NavigateHandler
             position,
             cancellationToken
         );
-        if (described.IsError(out var error, out var facts))
+        if (described.IsError(out var error, out var answer))
             return error;
 
-        if (!facts.Found)
-            return new NoExpression();
+        return answer switch
+        {
+            ExpressionNotFound => new NoExpression(),
+            DescribedDeclaration declaration => await FactsAsync(
+                declaration,
+                declaration.Binding,
+                cancellationToken
+            ),
+            DescribedUse use => await FactsAsync(use, use.Binding, cancellationToken),
+        };
+    }
 
-        // The expression binds to a symbol, or else it has candidates
-        var bound = facts.Symbol is not null;
-        var symbols = facts.Symbol is { } symbol ? [symbol] : facts.Candidates ?? [];
+    private async Task<Result<ToolResult>> FactsAsync(
+        DescribedCode code,
+        ExpressionBinding binding,
+        CancellationToken cancellationToken
+    )
+    {
         var files = new LocationResolver(paths);
         var naming = await resolver.NameAsync(
-            [.. symbols.Select(item => item.ToSymbolItem(files))],
+            [.. SymbolsOf(binding).Select(item => item.ToSymbolItem(files))],
             cancellationToken
         );
-        if (naming.IsError(out var namesError, out var items))
-            return namesError;
-
-        return new ExpressionFacts(facts, bound ? items[0] : null, bound ? [] : items);
+        return naming.Map<ToolResult>(items => new ExpressionFacts(
+            code,
+            binding switch
+            {
+                BoundExpression bound => new BoundSymbol(
+                    items[0],
+                    bound.Instantiation,
+                    bound.Documentation
+                ),
+                UnboundExpression unbound => new UnboundSymbol(unbound.Reason, items),
+                SymbolFreeExpression => NoSymbol.Instance,
+            }
+        ));
     }
+
+    private static LspSymbol[] SymbolsOf(ExpressionBinding binding) =>
+        binding switch
+        {
+            BoundExpression bound => [bound.Symbol],
+            UnboundExpression unbound => unbound.Candidates,
+            SymbolFreeExpression => [],
+        };
 }

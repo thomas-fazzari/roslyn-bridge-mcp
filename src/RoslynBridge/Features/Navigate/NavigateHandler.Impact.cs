@@ -11,7 +11,7 @@ namespace RoslynBridge.Features.Navigate;
 internal sealed partial class NavigateHandler
 {
     private async Task<Result<ToolResult>> ImpactAsync(
-        NavigateRequest request,
+        AtSymbolRequest request,
         CancellationToken cancellationToken
     )
     {
@@ -28,14 +28,9 @@ internal sealed partial class NavigateHandler
             return typeError;
 
         // A type has no callers, and its implementations are its subtypes
-        NavigationAction[] actions = targetsType
-            ? [NavigationAction.References, NavigationAction.Subtypes]
-            :
-            [
-                NavigationAction.References,
-                NavigationAction.Callers,
-                NavigationAction.Implementation,
-            ];
+        SymbolAction[] actions = targetsType
+            ? [SymbolAction.References, SymbolAction.Subtypes]
+            : [SymbolAction.References, SymbolAction.Callers, SymbolAction.Implementation];
 
         return await Concurrently.SectionsAsync(
             [.. actions.Select(action => (action.ToLspAction().Name, action))],
@@ -45,15 +40,15 @@ internal sealed partial class NavigateHandler
     }
 
     private Task<Result<ToolResult>> ImpactSectionAsync(
-        NavigateRequest request,
-        NavigationAction action,
+        AtSymbolRequest request,
+        SymbolAction action,
         SourceLocation location,
         CancellationToken cancellationToken
     )
     {
         var sectionRequest = request with { Action = action, Target = new ResolvedAt(location) };
-        if (action is not NavigationAction.Implementation)
-            return HandleAsync(sectionRequest, cancellationToken);
+        if (action is not SymbolAction.Implementation)
+            return AtSymbolAsync(sectionRequest, cancellationToken);
 
         // Roslyn lists a member that nothing overrides as its own implementation
         return AtPositionAsync(

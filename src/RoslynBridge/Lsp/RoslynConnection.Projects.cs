@@ -19,7 +19,7 @@ internal sealed partial class RoslynConnection
     ) =>
         await RequestProjectContextsAsync(uri, cancellationToken) switch
         {
-            ToolError { RpcCode: not null } => Array.Empty<ProjectContext>(),
+            RpcError => Array.Empty<ProjectContext>(),
             ToolError error => error,
             ProjectContext[] contexts => contexts,
         };
@@ -86,7 +86,7 @@ internal sealed partial class RoslynConnection
         await RequestProjectContextsAsync(uri, cancellationToken) switch
         {
             ToolError error when error.IsRoslynCancellation => Membership.Unknown,
-            ToolError { RpcCode: not null } => Membership.InProject,
+            RpcError => Membership.InProject,
             ToolError error => error,
             ProjectContext[] contexts
                 when contexts.Length > 0 && contexts.All(context => context.IsMiscellaneous) =>

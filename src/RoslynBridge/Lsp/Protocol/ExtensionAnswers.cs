@@ -3,16 +3,8 @@
 
 namespace RoslynBridge.Lsp.Protocol;
 
-/// <summary>
-/// The answer of a Roslyn extension handler that has an LSP fallback.
-/// </summary>
-internal interface IExtensionAnswer
-{
-    /// <summary>
-    /// False when the caller must ask the LSP request instead.
-    /// </summary>
-    bool Found { get; }
-}
+internal sealed record ExtensionAnswer<T>([property: JsonRequired] T? Found)
+    where T : class;
 
 /// <summary>
 /// The answer of a dispatched extension message.
@@ -58,22 +50,27 @@ internal sealed record ExtensionFailure(
 /// <param name="Generated">References in source-generated documents, which are only counted.</param>
 /// <param name="Unbound">Places in inactive code that hold the name, but where Roslyn finds no symbol.</param>
 internal sealed record ExtensionReferences(
-    [property: JsonRequired] bool Found,
     [property: JsonRequired] LspLocation[] Locations,
     [property: JsonRequired] LspLocation[] Written,
     [property: JsonRequired] int Generated,
     [property: JsonRequired] LspLocation[] Unbound
-) : IExtensionAnswer;
-
-/// <param name="Found">False when Roslyn finds no symbol to rename at the position.</param>
-/// <param name="Files">The edits of the C# files, or null when those of the LSP request are complete.</param>
-/// <param name="Conflicts">Places where no text fits every framework.</param>
-internal sealed record ExtensionRename(
-    [property: JsonRequired] bool Found,
-    [property: JsonRequired] RenamedFile[]? Files,
-    [property: JsonRequired] LspLocation[] Unbound,
-    [property: JsonRequired] LspLocation[] Conflicts
 );
+
+[JsonPolymorphic(TypeDiscriminatorPropertyName = "kind")]
+[JsonDerivedType(typeof(RenameNotFound), "not_found")]
+[JsonDerivedType(typeof(RenameUnchanged), "unchanged")]
+[JsonDerivedType(typeof(RenameConflict), "conflict")]
+[JsonDerivedType(typeof(RenameCompleted), "completed")]
+internal closed record ExtensionRename;
+
+internal sealed record RenameNotFound : ExtensionRename;
+
+internal sealed record RenameUnchanged(LspLocation[] Unbound) : ExtensionRename;
+
+internal sealed record RenameConflict(LspLocation Location) : ExtensionRename;
+
+internal sealed record RenameCompleted(RenamedFile[] Files, LspLocation[] Unbound)
+    : ExtensionRename;
 
 internal sealed record RenamedFile(
     [property: JsonRequired] string Uri,
@@ -86,56 +83,95 @@ internal sealed record EditCheck(
 );
 
 /// <param name="Path">The path of a source file, or the name of a generated one.</param>
-/// <param name="Origin">The preprocessor symbols that compile the inactive code, <c>generated</c> for generated code,
-/// <c>source</c> for a use of generated code, or <c>framework</c> and the target framework.</param>
 internal sealed record BrokenCode(
     [property: JsonRequired] string Path,
-    [property: JsonRequired] string Origin,
+    [property: JsonRequired] CodeOrigin Origin,
     [property: JsonRequired] LspPosition Position,
     [property: JsonRequired] string Code,
     [property: JsonRequired] string Message
 );
 
-/// <param name="Found">False when the position has no expression and declares no name. The caller has no fallback.</param>
+[JsonPolymorphic(TypeDiscriminatorPropertyName = "kind")]
+[JsonDerivedType(typeof(InactiveCode), "inactive")]
+[JsonDerivedType(typeof(GeneratedCode), "generated")]
+[JsonDerivedType(typeof(GeneratedCodeUse), "generated_use")]
+[JsonDerivedType(typeof(FrameworkCode), "framework")]
+internal closed record CodeOrigin;
+
+internal sealed record InactiveCode(string Symbols) : CodeOrigin;
+
+internal sealed record GeneratedCode : CodeOrigin;
+
+internal sealed record GeneratedCodeUse : CodeOrigin;
+
+internal sealed record FrameworkCode(string Framework) : CodeOrigin;
+
+[JsonPolymorphic(TypeDiscriminatorPropertyName = "kind")]
+[JsonDerivedType(typeof(ExpressionNotFound), "not_found")]
+[JsonDerivedType(typeof(DescribedDeclaration), "declaration")]
+[JsonDerivedType(typeof(DescribedUse), "use")]
+internal closed record ExtensionExpression;
+
+internal sealed record ExpressionNotFound : ExtensionExpression;
+
 /// <param name="Text">The expression, or the declared name.</param>
-/// <param name="Kind">The syntax kind of the expression, or of the declaration.</param>
-/// <param name="Declaration">True when the position is on the name that a declaration introduces.</param>
 /// <param name="Nullability">The annotation and the flow state, such as NotAnnotated/NotNull.</param>
-/// <param name="Conversion">Absent for an identity conversion.</param>
 /// <param name="Constant">Absent when the expression is not a constant.</param>
-/// <param name="Symbol">The original definition of the bound symbol.</param>
-/// <param name="Instantiation">The constructed generic or reduced extension method that the code uses.</param>
-/// <param name="UnboundReason">The Roslyn CandidateReason of an expression that binds to no symbol.</param>
-internal sealed record ExtensionExpression(
-    [property: JsonRequired] bool Found,
-    [property: JsonRequired] string Text,
-    [property: JsonRequired] string Kind,
-    bool Declaration = false,
+internal closed record DescribedCode(
+    string Text,
+    string SyntaxKind,
+    string? Type,
+    string? Nullability,
+    string? Constant
+) : ExtensionExpression;
+
+internal sealed record DescribedDeclaration(
+    string Text,
+    string SyntaxKind,
+    BoundExpression Binding,
+    string? Type = null,
+    string? Nullability = null,
+    string? Constant = null
+) : DescribedCode(Text, SyntaxKind, Type, Nullability, Constant);
+
+/// <param name="Conversion">Absent for an identity conversion.</param>
+internal sealed record DescribedUse(
+    string Text,
+    string SyntaxKind,
+    ExpressionBinding Binding,
     string? Type = null,
     string? ConvertedType = null,
     string? Nullability = null,
     string? Conversion = null,
-    string? Constant = null,
-    LspSymbol? Symbol = null,
+    string? Constant = null
+) : DescribedCode(Text, SyntaxKind, Type, Nullability, Constant);
+
+[JsonPolymorphic(TypeDiscriminatorPropertyName = "kind")]
+[JsonDerivedType(typeof(BoundExpression), "bound")]
+[JsonDerivedType(typeof(UnboundExpression), "unbound")]
+[JsonDerivedType(typeof(SymbolFreeExpression), "none")]
+internal closed record ExpressionBinding;
+
+/// <param name="Symbol">The original definition of the bound symbol.</param>
+/// <param name="Instantiation">The constructed generic or reduced extension method that the code uses.</param>
+internal sealed record BoundExpression(
+    LspSymbol Symbol,
     string? Instantiation = null,
-    string? UnboundReason = null,
-    LspSymbol[]? Candidates = null,
     string? Documentation = null
+) : ExpressionBinding;
+
+internal sealed record UnboundExpression(string Reason, LspSymbol[] Candidates) : ExpressionBinding;
+
+internal sealed record SymbolFreeExpression : ExpressionBinding;
+
+internal sealed record ExtensionCallers(
+    [property: JsonRequired] LspIncomingCall[] Calls,
+    [property: JsonRequired] int Generated,
+    [property: JsonRequired] LspLocation[] Unbound
 );
 
-/// <param name="Calls">
-/// LSP incoming calls for callers, which may also name the member they go through, and outgoing calls for callees.
-/// </param>
-/// <param name="External">For callees, the number of distinct methods outside the workspace that the member calls. Callers leave it at 0.</param>
-/// <param name="Generated">For callers, the calls in source-generated documents, which are only counted.</param>
-/// <param name="Uri">For callees, the file holding the walked declaration, when it is a workspace source file.</param>
-internal sealed record ExtensionCalls(
-    [property: JsonRequired] bool Found,
-    [property: JsonRequired] LspCall[] Calls,
-    int External = 0,
-    int Generated = 0,
+internal sealed record ExtensionCallees(
+    [property: JsonRequired] LspOutgoingCall[] Calls,
+    [property: JsonRequired] int External,
     string? Uri = null
-) : IExtensionAnswer
-{
-    public LspLocation[] Unbound { get; init; } = [];
-}
+);

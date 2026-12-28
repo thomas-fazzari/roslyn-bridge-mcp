@@ -147,32 +147,26 @@ internal sealed partial class RoslynConnection : IAsyncDisposable
         return Result.Success;
     }
 
-    private async Task<Result> OpenConfiguredProjectsAsync(CancellationToken cancellationToken)
-    {
-        if (_launched.Solution is { } solution)
+    private Task<Result> OpenConfiguredProjectsAsync(CancellationToken cancellationToken) =>
+        _launched.Load switch
         {
-            return await _rpc.NotifyAsync(
+            AutomaticLoad => Task.FromResult(Result.Success),
+            SolutionLoad { Path: var solution } => _rpc.NotifyAsync(
                 LspMethods.SOLUTION_OPEN,
                 new JsonObject { ["solution"] = WorkspacePaths.FileUri(solution) },
                 cancellationToken
-            );
-        }
-
-        return _launched.Projects.Count > 0
-            ? await _rpc.NotifyAsync(
+            ),
+            ProjectsLoad { Paths: var projects } => _rpc.NotifyAsync(
                 LspMethods.PROJECT_OPEN,
                 new JsonObject
                 {
                     ["projects"] = new JsonArray([
-                        .. _launched.Projects.Select(project =>
-                            (JsonNode)WorkspacePaths.FileUri(project)
-                        ),
+                        .. projects.Select(project => (JsonNode)WorkspacePaths.FileUri(project)),
                     ]),
                 },
                 cancellationToken
-            )
-            : Result.Success;
-    }
+            ),
+        };
 
     [LoggerMessage(
         Level = LogLevel.Information,

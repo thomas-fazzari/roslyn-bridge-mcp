@@ -15,13 +15,13 @@ namespace RoslynBridge.Extension;
 /// The incomingCalls handler keeps only direct calls, so it misses every call made through an interface.
 /// </remarks>
 internal sealed class CallersHandler
-    : IExtensionDocumentMessageHandler<PositionRequest, CallersResponse>
+    : IExtensionDocumentMessageHandler<PositionRequest, SearchResponse<FoundCallers>>
 {
-    private static readonly CallersResponse _notFound = new(Found: false, [], Generated: 0, []);
+    private static readonly SearchResponse<FoundCallers> _notFound = new(Found: null);
 
     public CallersHandler() => CallWalker.EnsureSupported();
 
-    public async Task<CallersResponse> ExecuteAsync(
+    public async Task<SearchResponse<FoundCallers>> ExecuteAsync(
         PositionRequest message,
         ExtensionDocumentMessageContext context,
         CancellationToken cancellationToken
@@ -80,7 +80,9 @@ internal sealed class CallersHandler
             );
         }
 
-        return new CallersResponse(Found: true, calls, found.Generated, inactive.Unbound);
+        return new SearchResponse<FoundCallers>(
+            new FoundCallers(calls, found.Generated, inactive.Unbound)
+        );
     }
 
     private static async Task AddCallersAsync(

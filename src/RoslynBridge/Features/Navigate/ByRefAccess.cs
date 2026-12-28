@@ -13,29 +13,26 @@ internal static class ByRefAccess
     /// <summary>
     /// Roslyn highlights every by-reference argument as a write. A <c>ref</c> argument reads and writes unless the call is a known reader or writer.
     /// </summary>
-    public static ByRefUse Of(FileLines? lines, SourcePosition position)
+    public static ValueUse Of(FileLines? lines, SourcePosition position)
     {
         if (lines?.Contains(position.Line) is not true || position.Character < 1)
-            return ByRefUse.None;
+            return ValueUse.Write;
 
         var line = lines[position.Line];
         var before = WithoutQualifier(line[..Math.Min(position.Character - 1, line.Length)])
             .TrimEnd();
-        if (EndsWithKeyword(before, "out"))
-            return ByRefUse.Write;
-
         if (!EndsWithKeyword(before, "ref"))
-            return ByRefUse.None;
+            return ValueUse.Write;
 
         var call = before[..^"ref".Length].TrimEnd();
         if (!call.EndsWith('('))
-            return ByRefUse.ReadWrite;
+            return ValueUse.ReadWrite;
 
         call = call[..^1].TrimEnd();
         if (EndsWithAny(call, _readers))
-            return ByRefUse.Read;
+            return ValueUse.Read;
 
-        return EndsWithAny(call, _writers) ? ByRefUse.Write : ByRefUse.ReadWrite;
+        return EndsWithAny(call, _writers) ? ValueUse.Write : ValueUse.ReadWrite;
     }
 
     private static bool EndsWithAny(ReadOnlySpan<char> text, string[] names)
@@ -115,10 +112,9 @@ internal static class ByRefAccess
         char.IsLetterOrDigit(character) || character is '_' or '.';
 }
 
-internal enum ByRefUse
+internal enum ValueUse
 {
-    None = 0,
-    Read = 1,
-    Write = 2,
-    ReadWrite = 3,
+    Read = 0,
+    Write = 1,
+    ReadWrite = 2,
 }

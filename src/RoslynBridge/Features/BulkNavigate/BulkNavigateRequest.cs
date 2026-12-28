@@ -23,7 +23,7 @@ internal sealed record BulkNavigateRequest(
     public IReadOnlyDictionary<string, ToolError> FileErrors { get; init; } =
         ReadOnlyDictionary<string, ToolError>.Empty;
 
-    public override CallPolicy Policy => new(LspAction.Bulk);
+    public override CallPolicy Policy => new QueuedCall(LspAction.Bulk);
 
     public static Result<BulkNavigateRequest> From(
         IReadOnlyList<BulkQuery?>? queries,

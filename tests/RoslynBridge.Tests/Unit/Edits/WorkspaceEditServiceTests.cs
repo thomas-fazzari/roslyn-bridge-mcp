@@ -46,12 +46,9 @@ public sealed class WorkspaceEditServiceTests : TempWorkspaceTests
         var snapshot = Snapshot(Root);
         var edit = WorkspaceChanges(path, TextEdit(0, 6, 0, 10, "value"));
 
-        var result = (await service.ApplyAsync(Parse(edit), snapshot, TestCt))
-            .Value.Should()
-            .BeOfType<EditReceipt>()
-            .Subject;
+        var result = await service.ApplyAsync(Parse(edit), snapshot, TestCt);
 
-        result.Applied.Should().BeTrue();
+        result.Value.Should().BeOfType<WrittenEdit>();
         var bytes = await File.ReadAllBytesAsync(path, TestCt);
         bytes
             .Should()
@@ -93,14 +90,12 @@ public sealed class WorkspaceEditServiceTests : TempWorkspaceTests
             var result = await service.ApplyAsync(Parse(edit), snapshot, TestCt);
             var failure = result.Value.Should().BeOfType<EditFailure>().Subject;
 
-            failure.Phase.Should().Be(EditApplicationPhase.Write);
-            failure.FailedPath.Should().Be(Path.Combine("Nested", "Delete.cs"));
-            failure.FailedOperation.Should().Be(FileChange.Delete);
-            failure.Code.Should().Be(ErrorCodes.IO);
-            failure.Receipt.Applied.Should().BeFalse();
             failure
-                .Receipt.Operations.Should()
-                .Equal(new FileOperation("First.cs", FileChange.Change));
+                .Step.Should()
+                .Be((EditStep)new WriteStep(new FileDeleted(Path.Combine("Nested", "Delete.cs"))));
+            failure.Code.Should().Be(ErrorCodes.IO);
+            failure.Applied.Should().BeFalse();
+            failure.Written.Operations.Should().Equal(new FileChanged("First.cs"));
             await AssertFileTextAsync(first, "class Changed {}");
             File.Exists(deleted).Should().BeTrue();
         }
@@ -166,10 +161,9 @@ public sealed class WorkspaceEditServiceTests : TempWorkspaceTests
 
         var applied = (await service.ApplyAsync(Parse(edit), snapshot, TestCt))
             .Value.Should()
-            .BeOfType<EditReceipt>()
+            .BeOfType<WrittenEdit>()
             .Subject;
 
-        applied.Applied.Should().BeTrue();
         applied.Operations.Should().HaveCount(FILE_COUNT);
         foreach (var path in paths)
         {
@@ -332,7 +326,7 @@ public sealed class WorkspaceEditServiceTests : TempWorkspaceTests
 
         var result = (await service.ApplyAsync(Parse(edit), snapshot, TestCt))
             .Value.Should()
-            .BeOfType<EditReceipt>()
+            .BeOfType<WrittenEdit>()
             .Subject;
 
         result.Operations.Should().BeEmpty();

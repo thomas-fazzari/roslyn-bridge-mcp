@@ -74,31 +74,33 @@ internal sealed class RenameHandler(
             return error.IsInfrastructureFailure ? (edit, Array.Empty<LspLocation>()) : error;
         }
 
-        if (!completion.Found)
-            return (edit, Array.Empty<LspLocation>());
-
-        if (completion.Conflicts is [var conflict, ..])
+        return completion switch
         {
-            var file = paths.TryGetWorkspaceFile(conflict.Uri!)?.RelativePath ?? conflict.Uri;
-            return ToolError.InvalidRequest(
-                $"The target frameworks of {file} need different texts at {ResultText.Position(conflict.Range!.Value.Start.OneBased)} for this rename. Pass another name."
-            );
-        }
+            RenameNotFound => (edit, Array.Empty<LspLocation>()),
+            RenameConflict { Location: var conflict } => ConflictError(conflict),
+            RenameUnchanged unchanged => (edit, unchanged.Unbound),
+            RenameCompleted completed => (Replaced(edit, completed.Files), completed.Unbound),
+        };
+    }
 
-        if (completion.Files is not { } files)
-            return (edit, completion.Unbound);
-
-        var replaced = files.Select(file => paths.TryGetWorkspaceFile(file.Uri)).ToHashSet();
-        return (
-            new WorkspaceEdit([
-                .. edit.Operations.Where(operation =>
-                    operation is not TextDocumentEdit { Uri: var uri }
-                    || !replaced.Contains(paths.TryGetWorkspaceFile(uri))
-                ),
-                .. files.Select(file => new TextDocumentEdit(file.Uri, Version: null, file.Edits)),
-            ]),
-            completion.Unbound
+    private ToolError ConflictError(LspLocation conflict)
+    {
+        var file = paths.TryGetWorkspaceFile(conflict.Uri!)?.RelativePath ?? conflict.Uri;
+        return ToolError.InvalidRequest(
+            $"The target frameworks of {file} need different texts at {ResultText.Position(conflict.Range!.Value.Start.OneBased)} for this rename. Pass another name."
         );
+    }
+
+    private WorkspaceEdit Replaced(WorkspaceEdit edit, RenamedFile[] files)
+    {
+        var replaced = files.Select(file => paths.TryGetWorkspaceFile(file.Uri)).ToHashSet();
+        return new WorkspaceEdit([
+            .. edit.Operations.Where(operation =>
+                operation is not TextDocumentEdit { Uri: var uri }
+                || !replaced.Contains(paths.TryGetWorkspaceFile(uri))
+            ),
+            .. files.Select(file => new TextDocumentEdit(file.Uri, Version: null, file.Edits)),
+        ]);
     }
 
     // Roslyn returns no edit both for a position without a symbol and for a name it rejects

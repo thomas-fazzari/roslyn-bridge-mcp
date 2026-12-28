@@ -14,10 +14,10 @@ internal sealed partial class ToolPipeline
 
     private async Task<Result<ResolvedRequest>> ResolveFilesAsync(
         ToolRequest request,
+        FileScope scope,
         CancellationToken cancellationToken
     )
     {
-        var scope = request.Policy.Files;
         var named = new List<string>();
         request.WithFiles(file =>
         {
@@ -78,7 +78,7 @@ internal sealed partial class ToolPipeline
         && (scope is not FileScope.CSharpOrGlob || name.AsSpan().IndexOfAny(_globCharacters) < 0)
         && !File.Exists(Path.Combine(paths.Root, name));
 
-    private static ToolError AmbiguousFile(string name, List<string> matches) =>
+    private static PlainError AmbiguousFile(string name, List<string> matches) =>
         new(
             ErrorCodes.AMBIGUOUS_FILE,
             $"'{name}' matches {matches.Count} files. Send more of the path. Matches: "

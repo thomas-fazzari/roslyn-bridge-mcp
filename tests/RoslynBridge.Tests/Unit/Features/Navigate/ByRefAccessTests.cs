@@ -18,16 +18,16 @@ public sealed class ByRefAccessTests
     [InlineData("Interlocked.Increment(ref _slots[i].|_count)", "ReadWrite")]
     [InlineData("Volatile.Read(ref _slots[Get(0)].|_count)", "Read")]
     [InlineData("Update(ref Get(a[0]).nested[1].|_count)", "ReadWrite")]
-    [InlineData("Update(ref a, items[0].|_count)", "None")]
+    [InlineData("Update(ref a, items[0].|_count)", "Write")]
     [InlineData("int.TryParse(text, out |_count)", "Write")]
     [InlineData("Volatile.Read(ref |_count)", "Read")]
     [InlineData("System.Threading.Volatile.Read(ref this.|_count)", "Read")]
     [InlineData("Interlocked.Read(ref |_count)", "Read")]
     [InlineData("Volatile.Write(ref |_count, 1)", "Write")]
-    [InlineData("_count = |_count + 1", "None")]
-    [InlineData("_count |+= 1", "None")]
-    [InlineData("Layout(layout |_count)", "None")]
-    [InlineData("Show(my.ref |_count)", "None")]
+    [InlineData("_count = |_count + 1", "Write")]
+    [InlineData("_count |+= 1", "Write")]
+    [InlineData("Layout(layout |_count)", "Write")]
+    [InlineData("Show(my.ref |_count)", "Write")]
     public void ClassifiesTheArgumentByTheTextBeforeIt(string marked, string expected)
     {
         ArgumentNullException.ThrowIfNull(marked);
@@ -36,7 +36,7 @@ public sealed class ByRefAccessTests
 
         var use = ByRefAccess.Of(lines, new SourcePosition(2, column + 1));
 
-        use.Should().Be(Enum.Parse<ByRefUse>(expected));
+        use.Should().Be(Enum.Parse<ValueUse>(expected));
     }
 
     [Theory]
@@ -50,7 +50,7 @@ public sealed class ByRefAccessTests
             new SourcePosition(line, character)
         );
 
-        use.Should().Be(ByRefUse.None);
+        use.Should().Be(ValueUse.Write);
     }
 
     [Fact]
@@ -58,6 +58,6 @@ public sealed class ByRefAccessTests
     {
         var use = ByRefAccess.Of(lines: null, new SourcePosition(1, 12));
 
-        use.Should().Be(ByRefUse.None);
+        use.Should().Be(ValueUse.Write);
     }
 }

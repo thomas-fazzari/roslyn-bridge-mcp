@@ -45,25 +45,19 @@ public sealed class SourceLinesTests : TempWorkspaceTests
     {
         Write("Callee.cs", "void Target() { }\n");
         Write("Caller.cs", "void Source()\n{\n    Target();\n}\n");
-        var symbols = new RelatedSymbols(
-            [
-                new SymbolItem("Target", "method")
-                {
-                    File = new LocationFile.Workspace(Resolved(Root, "Callee.cs")),
-                    Position = new(1, 6),
-                    Calls = [new(3, 5)],
-                },
-            ],
-            Total: 1,
-            NextOffset: null
-        );
+        SymbolItem[] symbols =
+        [
+            new SymbolItem("Target", "method")
+            {
+                File = new WorkspaceLocationFile(Resolved(Root, "Callee.cs")),
+                Position = new(1, 6),
+                Calls = [new(3, 5)],
+            },
+        ];
 
-        var result = symbols.WithSourceLines(isCallees: true, Resolved(Root, "Caller.cs"));
+        var result = symbols.WithSourceLines(Resolved(Root, "Caller.cs"));
 
-        result
-            .Items[0]
-            .Lines.Should()
-            .BeEquivalentTo(new Dictionary<int, string> { [3] = "Target();" });
+        result[0].Lines.Should().BeEquivalentTo(new Dictionary<int, string> { [3] = "Target();" });
     }
 
     [Fact]

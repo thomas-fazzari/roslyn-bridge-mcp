@@ -85,7 +85,7 @@ internal static class WorkspaceRouter
             }
             catch (InvalidSettingsException exception)
             {
-                return new ToolError(ErrorCodes.INVALID_SETTINGS, exception.Message).ToResponse();
+                return new PlainError(ErrorCodes.INVALID_SETTINGS, exception.Message).ToResponse();
             }
         };
 

@@ -24,13 +24,13 @@ internal static class CallItems
     /// <summary>
     /// An item that names <paramref name="shown"/> and has no location.
     /// </summary>
-    public static CallItem CreateUnlocated(ISymbol shown) =>
-        new(shown.MemberName, shown.LspKind, Uri: null, Range: null, SelectionRange: null);
+    public static SymbolEntry CreateUnlocated(ISymbol shown) =>
+        new(shown.MemberName, shown.LspKind, Location: null);
 
     /// <param name="declared">See <see cref="DeclaringSymbol"/>.</param>
     /// <param name="near">A part of a partial symbol in this tree is preferred.</param>
     /// <returns>Null when the declaration is not in a document with a path.</returns>
-    public static async Task<CallItem?> CreateAsync(
+    public static async Task<SymbolEntry?> CreateAsync(
         ISymbol shown,
         ISymbol declared,
         Solution solution,

@@ -197,29 +197,31 @@ internal sealed partial class ChangeExecutor(
     )
     {
         var outcome = await edits.ApplyAsync(planned, cancellationToken);
-        if (change.Command is null || outcome is not EditReceipt applied)
+        if (change.Command is null || outcome is not WrittenEdit edit)
             return outcome;
 
-        var receipt = applied with { Command = new CommandRun(Executed: false) };
+        var written = edit with { Command = CommandNotExecuted.Instance };
         try
         {
             return await RunCommandAsync(change.Command, cancellationToken) switch
             {
-                EditReceipt command => receipt.Merge(command),
+                WrittenEdit command => written.Merge(command),
                 EditRejected rejected => EditOutcome.Failed(
-                    receipt,
-                    EditApplicationPhase.Command,
-                    rejected.Error
+                    rejected.Error,
+                    written,
+                    CommandStep.Instance,
+                    applied: true
                 ),
-                EditFailure failure => failure with { Receipt = receipt.Merge(failure.Receipt) },
+                EditFailure failure => failure with { Written = written.Merge(failure.Written) },
             };
         }
-        catch (OperationCanceledException exception) when (receipt.Operations.Count != 0)
+        catch (OperationCanceledException exception) when (written.Operations.Count != 0)
         {
             return new EditFailure(
                 ToolError.Cancelled(exception),
-                receipt,
-                EditApplicationPhase.Command
+                written,
+                CommandStep.Instance,
+                applied: true
             );
         }
     }
@@ -233,7 +235,7 @@ internal sealed partial class ChangeExecutor(
         WorkspaceFilePath[] files =
         [
             .. receipt
-                .Operations.Select(operation => paths.Known(operation.Path))
+                .Written.Operations.Select(operation => paths.Known(operation.Path))
                 .Distinct()
                 .Where(WorkspacePaths.IsExistingCSharpFile),
         ];
@@ -263,8 +265,8 @@ internal sealed partial class ChangeExecutor(
     ) =>
         outcome switch
         {
-            EditReceipt receipt => await SynchronizeReceiptAsync(
-                receipt,
+            WrittenEdit written => await SynchronizeWrittenAsync(
+                written,
                 generation,
                 cancellationToken
             ),
@@ -272,20 +274,20 @@ internal sealed partial class ChangeExecutor(
             EditFailure failure => Recover(failure, generation),
         };
 
-    private async Task<Result<EditReceipt>> SynchronizeReceiptAsync(
-        EditReceipt receipt,
+    private async Task<Result<EditReceipt>> SynchronizeWrittenAsync(
+        WrittenEdit written,
         int generation,
         CancellationToken cancellationToken
     )
     {
-        var synchronized = await SynchronizeAsync(receipt, cancellationToken).OrCancelledAsync();
+        var synchronized = await SynchronizeAsync(written, cancellationToken).OrCancelledAsync();
         if (synchronized is not ToolError error)
-            return receipt with { Synchronized = true };
+            return new EditReceipt(written);
 
-        return receipt.Operations.Count == 0
+        return written.Operations.Count == 0
             ? error
             : Recover(
-                new EditFailure(error, receipt, EditApplicationPhase.Synchronize),
+                new EditFailure(error, written, SynchronizeStep.Instance, applied: true),
                 generation
             );
     }
@@ -325,20 +327,20 @@ internal sealed partial class ChangeExecutor(
     /// Reloads Roslyn when a created C# file stays outside every project.
     /// </summary>
     private async Task<Result> SynchronizeAsync(
-        EditReceipt receipt,
+        WrittenEdit written,
         CancellationToken cancellationToken
     )
     {
-        var written = receipt
+        var changed = written
             .Operations.SelectMany(operation =>
-                operation.OldPath is { } oldPath
-                    ? [operation.Path, oldPath]
+                operation is FileRenamed renamed
+                    ? [renamed.Path, renamed.OldPath]
                     : (string[])[operation.Path]
             )
             .Select(paths.Known)
             .ToList();
         if (
-            await session.Connection.Documents.SynchronizeFilesAsync(written, cancellationToken)
+            await session.Connection.Documents.SynchronizeFilesAsync(changed, cancellationToken)
             is ToolError error
         )
         {
@@ -347,10 +349,8 @@ internal sealed partial class ChangeExecutor(
 
         WorkspaceFilePath[] created =
         [
-            .. receipt
-                .Operations.Where(operation =>
-                    operation.Kind is FileChange.Create or FileChange.Rename
-                )
+            .. written
+                .Operations.Where(operation => operation is FileCreated or FileRenamed)
                 .Select(operation => paths.Known(operation.Path))
                 .Where(WorkspacePaths.IsExistingCSharpFile),
         ];

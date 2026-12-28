@@ -8,6 +8,8 @@ The `lsp` tool reports the state of the Roslyn session, reloads it and sends raw
 While Roslyn loads the workspace and reports progress, a `progress:` line follows `loading:`, such as `progress: Loading Calculator.slnx 40%`.
 The line has no percentage when Roslyn reports none. The error `loading` repeats the progress in its message.
 
+When the last load failed, a `load failed:` line follows `loading:` with the reason, such as `load failed: Roslyn exited during initialization.` The next call that needs Roslyn starts a new load.
+
 When Roslyn reports a problem while it loads a project, or the bridge cannot watch the workspace files, `status` adds a line for each. A project that is not loaded may give wrong or incomplete results:
 
 ```text

@@ -73,7 +73,8 @@ internal static class WorkspaceEditJson
     private static Result<DocumentOperation> ParseCreate(WireOperation operation) =>
         operation.Uri is not { } uri
             ? MissingProperty("uri")
-            : new CreateFile(uri, operation.Options ?? new FileOperationOptions());
+            : (DocumentOperation)
+                new CreateFile(uri, operation.Options ?? new FileOperationOptions());
 
     private static Result<DocumentOperation> ParseRename(WireOperation operation)
     {
@@ -82,7 +83,8 @@ internal static class WorkspaceEditJson
 
         return operation.NewUri is not { } newUri
             ? MissingProperty("newUri")
-            : new RenameFile(oldUri, newUri, operation.Options ?? new FileOperationOptions());
+            : (DocumentOperation)
+                new RenameFile(oldUri, newUri, operation.Options ?? new FileOperationOptions());
     }
 
     private static Result<DocumentOperation> ParseDelete(WireOperation operation)
@@ -92,7 +94,8 @@ internal static class WorkspaceEditJson
 
         return operation.Uri is not { } uri
             ? MissingProperty("uri")
-            : new DeleteFile(uri, operation.Options ?? new FileOperationOptions());
+            : (DocumentOperation)
+                new DeleteFile(uri, operation.Options ?? new FileOperationOptions());
     }
 
     private static Result<TextEdit[]> ParseEdits(TextEdit?[]? edits)

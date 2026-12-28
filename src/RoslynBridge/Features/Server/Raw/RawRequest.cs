@@ -46,7 +46,7 @@ internal sealed record RawRequest(string Method, JsonObject? Parameters, bool Ap
         LspMethods.TEXT_DOCUMENT_RANGE_FORMATTING,
     }.ToFrozenSet(StringComparer.Ordinal);
 
-    public override CallPolicy Policy => new(LspAction.Request, MayRestart: Apply);
+    public override CallPolicy Policy => new QueuedCall(LspAction.Request, MayRestart: Apply);
 
     public static Result<RawRequest> From(string? method, JsonObject? parameters, bool apply)
     {

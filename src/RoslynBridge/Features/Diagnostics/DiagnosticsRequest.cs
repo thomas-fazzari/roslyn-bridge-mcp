@@ -16,7 +16,11 @@ internal sealed record DiagnosticsRequest(
     public override Paging Page { get; } = Page;
 
     public override CallPolicy Policy =>
-        new(LspAction.Diagnostics, ServerPreparation.Start, Files: FileScope.CSharpOrGlob);
+        new QueuedCall(
+            LspAction.Diagnostics,
+            ServerPreparation.Start,
+            Files: FileScope.CSharpOrGlob
+        );
 
     public override DiagnosticsRequest WithFiles(FileResolver resolve) =>
         this with

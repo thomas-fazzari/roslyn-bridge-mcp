@@ -40,7 +40,9 @@ public sealed class SessionStartupTests : TempWorkspaceTests
     {
         var solution = Path.Combine(Root, "App.slnx");
 
-        var notifications = await StartAsync(new BridgeOptions { Solution = solution });
+        var notifications = await StartAsync(
+            new BridgeOptions { Load = new SolutionLoad(solution) }
+        );
 
         notifications
             .Should()
@@ -60,7 +62,9 @@ public sealed class SessionStartupTests : TempWorkspaceTests
         var first = Path.Combine(Root, "A", "A.csproj");
         var second = Path.Combine(Root, "B", "B.csproj");
 
-        var notifications = await StartAsync(new BridgeOptions { Projects = [first, second] });
+        var notifications = await StartAsync(
+            new BridgeOptions { Load = new ProjectsLoad([first, second]) }
+        );
 
         notifications
             .Should()

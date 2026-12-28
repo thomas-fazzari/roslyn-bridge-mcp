@@ -7,22 +7,23 @@ namespace RoslynBridge.Edits;
 
 internal sealed record EditRejected(ToolError Error);
 
-internal readonly union EditOutcome(EditReceipt, EditRejected, EditFailure)
+internal readonly union EditOutcome(WrittenEdit, EditRejected, EditFailure)
 {
     public ToolError? Error =>
         this switch
         {
-            EditReceipt => null,
+            WrittenEdit => null,
             EditRejected rejected => rejected.Error,
             EditFailure failure => failure,
         };
 
     public static EditOutcome Failed(
-        EditReceipt receipt,
-        EditApplicationPhase phase,
-        ToolError error
+        ToolError error,
+        WrittenEdit written,
+        EditStep step,
+        bool applied
     ) =>
-        receipt.Operations.Count == 0
+        written.Operations.Count == 0
             ? new EditRejected(error)
-            : new EditFailure(error, receipt, phase);
+            : new EditFailure(error, written, step, applied);
 }

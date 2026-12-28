@@ -57,7 +57,7 @@ public sealed partial class RoslynMcpTests
                     "#endif\n}",
                     """
                     #endif
-                    #if ZZZ
+                    #if generated
                         private Nope? _missing;
                     #endif
                     }
@@ -71,7 +71,7 @@ public sealed partial class RoslynMcpTests
             .Broken.Should()
             .ContainSingle(error =>
                 error.Path == workspace.FilePath(FILE)
-                && error.Origin == "ZZZ"
+                && error.Origin == new InactiveCode("generated")
                 && error.Code == "CS0246"
             );
     }
@@ -244,28 +244,28 @@ public sealed partial class RoslynMcpTests
             .Broken.Should()
             .Contain(error =>
                 error.Path == workspace.FilePath(USE_FILE)
-                && error.Origin == "NEVER"
+                && error.Origin == new InactiveCode("NEVER")
                 && error.Code == "CS0021"
             );
         removedOperator
             .Broken.Should()
             .Contain(error =>
                 error.Path == workspace.FilePath(USE_FILE)
-                && error.Origin == "NEVER"
+                && error.Origin == new InactiveCode("NEVER")
                 && error.Code == "CS0019"
             );
         removedInterface
             .Broken.Should()
             .Contain(error =>
                 error.Path == workspace.FilePath(USE_FILE)
-                && error.Origin == "NEVER"
+                && error.Origin == new InactiveCode("NEVER")
                 && error.Code == "CS0029"
             );
         changedPrimaryCtor
             .Broken.Should()
             .Contain(error =>
                 error.Path == workspace.FilePath(USE_FILE)
-                && error.Origin == "NEVER"
+                && error.Origin == new InactiveCode("NEVER")
                 && error.Code == "CS1503"
             );
         changedPropertyType.Unbound.Should().BeEmpty();
@@ -296,7 +296,7 @@ public sealed partial class RoslynMcpTests
             .Broken.Should()
             .Contain(error =>
                 error.Path == "Welcome.g.cs"
-                && error.Origin == "generated"
+                && error.Origin == new GeneratedCode()
                 && error.Code == "CS0029"
             );
     }
@@ -356,14 +356,14 @@ public sealed partial class RoslynMcpTests
             .Broken.Should()
             .ContainSingle(error =>
                 error.Path == workspace.FilePath(CREATED_FILE)
-                && error.Origin == "NEVER"
+                && error.Origin == new InactiveCode("NEVER")
                 && error.Code == "CS0246"
             );
         sameMessage
             .Broken.Should()
             .ContainSingle(error =>
                 error.Path == workspace.FilePath(CREATED_FILE)
-                && error.Origin == "NEVER"
+                && error.Origin == new InactiveCode("NEVER")
                 && error.Code == "CS0246"
             );
         replacedFile.Broken.Should().BeEmpty();
@@ -435,7 +435,7 @@ public sealed partial class RoslynMcpTests
             .Broken.Should()
             .ContainSingle(error =>
                 error.Path == workspace.FilePath(CONTRACT_FILE)
-                && error.Origin == "NEVER"
+                && error.Origin == new InactiveCode("NEVER")
                 && error.Code == "CS0246"
             );
     }

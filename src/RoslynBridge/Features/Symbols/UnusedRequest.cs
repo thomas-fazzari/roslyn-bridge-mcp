@@ -10,7 +10,8 @@ internal sealed record UnusedRequest(string? File, Paging Page) : ToolRequest
 {
     public override Paging Page { get; } = Page;
 
-    public override CallPolicy Policy => new(LspAction.Symbols, Files: FileScope.CSharpOrGlob);
+    public override CallPolicy Policy =>
+        new QueuedCall(LspAction.Symbols, Files: FileScope.CSharpOrGlob);
 
     public static Result<UnusedRequest> From(string? file, string? query, Paging page) =>
         query is null

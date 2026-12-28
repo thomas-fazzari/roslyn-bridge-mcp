@@ -11,15 +11,9 @@ namespace RoslynBridge.Extension;
 /// Finds references as textDocument/references does, without the 500 ms batching delay of its handler.
 /// </summary>
 internal sealed class ReferencesHandler
-    : IExtensionDocumentMessageHandler<PositionRequest, ReferencesResponse>
+    : IExtensionDocumentMessageHandler<PositionRequest, SearchResponse<FoundReferences>>
 {
-    private static readonly ReferencesResponse _notFound = new(
-        Found: false,
-        [],
-        [],
-        Generated: 0,
-        []
-    );
+    private static readonly SearchResponse<FoundReferences> _notFound = new(Found: null);
 
     private readonly MethodInfo _featureOptions;
     private readonly MethodInfo _findReferences;
@@ -51,7 +45,7 @@ internal sealed class ReferencesHandler
         ) ?? throw new MissingMemberException(nameof(ReferenceLocation), "IsWrittenTo");
     }
 
-    public async Task<ReferencesResponse> ExecuteAsync(
+    public async Task<SearchResponse<FoundReferences>> ExecuteAsync(
         PositionRequest message,
         ExtensionDocumentMessageContext context,
         CancellationToken cancellationToken
@@ -126,7 +120,9 @@ internal sealed class ReferencesHandler
                 written.Add(found);
         }
 
-        return new ReferencesResponse(Found: true, locations, written, generated, inactive.Unbound);
+        return new SearchResponse<FoundReferences>(
+            new FoundReferences(locations, written, generated, inactive.Unbound)
+        );
     }
 
     private Task<ImmutableArray<ReferencedSymbol>> FindReferencesAsync(

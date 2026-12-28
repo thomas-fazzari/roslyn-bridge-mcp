@@ -38,16 +38,16 @@ public sealed class CommandEditsTests : TempWorkspaceTests
         acknowledgement.Applied.Should().BeTrue();
         captureCalls.Should().Be(1);
         var failure = FailureOf(commandEdits);
-        failure.Phase.Should().Be(EditApplicationPhase.Synchronize);
-        failure.Receipt.FileCount.Should().Be(1);
-        failure.Receipt.Operations[0].Path.Should().Be(SOURCE_FILE);
+        failure.Step.Should().Be((EditStep)SynchronizeStep.Instance);
+        failure.Written.FileCount.Should().Be(1);
+        failure.Written.Operations[0].Path.Should().Be(SOURCE_FILE);
         await AssertFileTextAsync(path, "class B {}");
 
         var rejected = await commandEdits.ApplyAsync(Edit(path, TextEdit(0, 6, 0, 7, "C")), TestCt);
 
         rejected.Applied.Should().BeFalse();
         await AssertFileTextAsync(path, "class B {}");
-        FailureOf(commandEdits).Receipt.Operations.Count.Should().Be(1);
+        FailureOf(commandEdits).Written.Operations.Count.Should().Be(1);
     }
 
     [Fact]
@@ -72,9 +72,9 @@ public sealed class CommandEditsTests : TempWorkspaceTests
         first.Applied.Should().BeTrue();
         second.Applied.Should().BeFalse();
         var failure = FailureOf(commandEdits);
-        failure.Phase.Should().Be(EditApplicationPhase.Command);
-        failure.Receipt.FileCount.Should().Be(1);
-        failure.Receipt.Operations.Count.Should().Be(1);
+        failure.Step.Should().Be((EditStep)CommandStep.Instance);
+        failure.Written.FileCount.Should().Be(1);
+        failure.Written.Operations.Count.Should().Be(1);
         await AssertFileTextAsync(path, "class B {}");
         File.Exists(Path.Combine(Root, "Missing.cs")).Should().BeFalse();
     }
@@ -131,7 +131,7 @@ public sealed class CommandEditsTests : TempWorkspaceTests
         captureCalls.Should().Be(2);
         Completed(commandEdits)
             .Should()
-            .BeOfType<EditReceipt>()
+            .BeOfType<WrittenEdit>()
             .Which.Operations.Count.Should()
             .Be(2);
         await AssertFileTextAsync(firstPath, "class Changed {}");
@@ -173,8 +173,8 @@ public sealed class CommandEditsTests : TempWorkspaceTests
         // Stop waits for the callback's work, not for its task, which completes just after
         var failure = FailureOf(commandEdits);
         failure.Code.Should().Be(ErrorCodes.CANCELLED);
-        failure.Receipt.Applied.Should().BeTrue();
-        failure.Receipt.FileCount.Should().Be(1);
+        failure.Applied.Should().BeTrue();
+        failure.Written.FileCount.Should().Be(1);
         (await pending).Applied.Should().BeTrue();
         var rejected = await commandEdits.ApplyAsync(
             Edit(path, TextEdit(0, 6, 0, 7, "C")),
@@ -182,6 +182,24 @@ public sealed class CommandEditsTests : TempWorkspaceTests
         );
         rejected.Applied.Should().BeFalse();
         await AssertFileTextAsync(path, "class B {}");
+    }
+
+    [Fact]
+    public async Task FailedCallbackReceiptLeavesOutTheCommandResultAsync()
+    {
+        var path = await WriteFileAsync(Root, SOURCE_FILE, "class A {}");
+        await using var commandEdits = new CommandEdits(
+            CreateService(),
+            Snapshot(Root),
+            _ => Task.FromResult<Result<WorkspaceSnapshot>>(ToolError.Io("The capture failed.")),
+            TestCt
+        );
+        await commandEdits.ApplyAsync(Edit(path, TextEdit(0, 6, 0, 7, "B")), TestCt);
+
+        var outcome = commandEdits.Complete(new JsonObject { ["done"] = true }.Element());
+
+        var failure = outcome.Value.Should().BeOfType<EditFailure>().Which;
+        ResultText.Error(failure).Split('\n').Should().Contain("command executed");
     }
 
     private static object? Completed(CommandEdits commandEdits) =>

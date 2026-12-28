@@ -31,7 +31,7 @@ internal static class NavigationExtensions
 
     extension(IReadOnlyList<SymbolItem> related)
     {
-        public RelatedSymbols ToRelatedSymbols(Paging page)
+        public SymbolPage ToPage(Paging page)
         {
             var items = related
                 .OrderBy(item => item.File?.Text, StringComparer.Ordinal)
@@ -40,11 +40,31 @@ internal static class NavigationExtensions
                 .ThenBy(item => item.Name, StringComparer.Ordinal)
                 .ThenBy(item => item.Through, StringComparer.Ordinal)
                 .ToList();
-            return new RelatedSymbols(
+            return new SymbolPage(
                 [.. page.Slice(items)],
                 items.Count,
                 page.NextOffset(items.Count)
             );
+        }
+
+        /// <summary>
+        /// Call sites are in <paramref name="callSiteFile"/> for callees, otherwise in each item's own file.
+        /// </summary>
+        public IReadOnlyList<SymbolItem> WithSourceLines(WorkspaceFilePath? callSiteFile)
+        {
+            var lines = new SourceLines();
+            return
+            [
+                .. related.Select(item =>
+                {
+                    var ownFile = item.File?.WorkspaceFile;
+                    var (file, positions) =
+                        item.Calls.Count > 0
+                            ? (callSiteFile ?? ownFile, item.Calls)
+                            : (ownFile, item.Position is { } position ? [position] : []);
+                    return item with { Lines = lines.At(file, positions) };
+                }),
+            ];
         }
     }
 
@@ -63,32 +83,6 @@ internal static class NavigationExtensions
                             Lines = lines.At(file.File.WorkspaceFile, file.Positions),
                         }
                     ),
-                ],
-            };
-        }
-    }
-
-    extension(RelatedSymbols symbols)
-    {
-        /// <summary>
-        /// Call sites are in <paramref name="callSiteFile"/> for callees, otherwise in each item's own file.
-        /// </summary>
-        public RelatedSymbols WithSourceLines(bool isCallees, WorkspaceFilePath? callSiteFile)
-        {
-            var lines = new SourceLines();
-            return symbols with
-            {
-                Items =
-                [
-                    .. symbols.Items.Select(item =>
-                    {
-                        var ownFile = item.File?.WorkspaceFile;
-                        var (file, positions) =
-                            item.Calls.Count > 0
-                                ? (isCallees ? callSiteFile : ownFile, item.Calls)
-                                : (ownFile, item.Position is { } position ? [position] : []);
-                        return item with { Lines = lines.At(file, positions) };
-                    }),
                 ],
             };
         }

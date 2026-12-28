@@ -12,10 +12,6 @@ namespace RoslynBridge.Edits;
 /// </summary>
 internal static class EditWarnings
 {
-    private const string GENERATED = "generated";
-    private const string SOURCE = "source";
-    private const string FRAMEWORK = "framework ";
-
     public static IEnumerable<string> Unbound(
         IReadOnlyList<LspLocation> locations,
         WorkspacePaths paths
@@ -29,13 +25,13 @@ internal static class EditWarnings
         {
             var (kind, place) = error.Origin switch
             {
-                GENERATED => ("generated code", error.Path),
-                SOURCE => ("a use of generated code", paths.RelativePath(error.Path)),
-                var framework when framework.StartsWith(FRAMEWORK, StringComparison.Ordinal) => (
-                    framework[FRAMEWORK.Length..],
+                GeneratedCode => ("generated code", error.Path),
+                GeneratedCodeUse => ("a use of generated code", paths.RelativePath(error.Path)),
+                FrameworkCode code => (code.Framework, paths.RelativePath(error.Path)),
+                InactiveCode code => (
+                    $"inactive code ({code.Symbols})",
                     paths.RelativePath(error.Path)
                 ),
-                var symbols => ($"inactive code ({symbols})", paths.RelativePath(error.Path)),
             };
             return $"breaks {kind}: {place} {ResultText.Position(error.Position.OneBased)} {error.Code} {ResultText.OneLine(error.Message)}";
         });

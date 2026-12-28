@@ -5,26 +5,25 @@ using static RoslynBridge.Contracts.ResultText;
 
 namespace RoslynBridge.Contracts;
 
-/// <summary>
-/// Paths are workspace-relative. OldPath is set for a rename.
-/// </summary>
-internal sealed record FileOperation(string Path, FileChange Kind, string? OldPath = null);
-
-internal enum FileChange
+internal closed record FileOperation(string Path)
 {
-    Change = 0,
-    Create = 1,
-    Rename = 2,
-    Delete = 3,
+    public string Name =>
+        this switch
+        {
+            FileChanged => "change",
+            FileCreated => "create",
+            FileRenamed => "rename",
+            FileDeleted => "delete",
+        };
 }
 
-internal static class FileChanges
-{
-    extension(FileChange change)
-    {
-        public string Name => change.ToString().ToLowerInvariant();
-    }
-}
+internal sealed record FileChanged(string Path) : FileOperation(Path);
+
+internal sealed record FileCreated(string Path) : FileOperation(Path);
+
+internal sealed record FileRenamed(string OldPath, string Path) : FileOperation(Path);
+
+internal sealed record FileDeleted(string Path) : FileOperation(Path);
 
 /// <summary>
 /// Text before and after an edit from one-based starts, with some unchanged context.
@@ -43,72 +42,80 @@ internal sealed record FilePreview(
 );
 
 /// <param name="Result">What Roslyn returned for the command, if anything.</param>
-internal sealed record CommandRun(bool Executed, JsonElement? Result = null);
+internal sealed record CommandExecuted(JsonElement? Result);
 
-/// <summary>
-/// Synchronized stays false until Roslyn is refreshed after the writes.
-/// </summary>
-internal sealed record EditReceipt(bool Applied, IReadOnlyList<FileOperation> Operations)
-    : ToolResult
+internal sealed record CommandNotExecuted
 {
-    public bool Synchronized { get; init; }
+    private CommandNotExecuted() { }
 
-    /// <summary>
-    /// Null when the edit has no command.
-    /// </summary>
-    public CommandRun? Command { get; init; }
+    public static CommandNotExecuted Instance { get; } = new();
+}
 
-    public DiagnosticReport? Diagnostics { get; init; }
+internal readonly union CommandRun(CommandExecuted, CommandNotExecuted);
 
-    public IReadOnlyList<string> Warnings { get; init; } = [];
-
-    public bool Partial => !Applied && Operations.Count > 0;
-
+internal sealed record WrittenEdit(
+    IReadOnlyList<FileOperation> Operations,
+    CommandRun? Command = null
+)
+{
     public int FileCount =>
         Operations.Select(operation => operation.Path).Distinct(StringComparer.Ordinal).Count();
 
-    // The client must learn which files changed, so the receipt drops trailing operations instead of failing
-    public override bool MustDeliver => true;
-
-    public EditReceipt Merge(EditReceipt next) =>
-        new(Applied && next.Applied, [.. Operations, .. next.Operations])
+    public WrittenEdit Merge(WrittenEdit command) =>
+        command with
         {
-            Command = next.Command ?? Command,
+            Operations = [.. Operations, .. command.Operations],
         };
 
-    internal override void Write(StringBuilder text, int budget)
+    internal void Write(StringBuilder text, string status, string refresh, int budget)
     {
-        var status = (Applied, Partial) switch
-        {
-            (true, _) => "applied",
-            (_, true) => "partially applied",
-            _ => "not applied",
-        };
         text.Append(status)
             .Append(": ")
             .Append(Count(FileCount, "file", "files"))
             .Append(", ")
             .Append(Count(Operations.Count, "operation", "operations"))
-            .Append(Synchronized ? ", Roslyn synchronized\n" : ", Roslyn not synchronized\n");
+            .Append(", ")
+            .Append(refresh)
+            .Append('\n');
 
         AppendCounted(text, [.. Operations.Select(OperationLine)], "operations", budget);
 
-        if (Command is { } command)
-        {
-            text.Append(command.Executed ? "command executed" : "command not executed");
-            if (command.Result is { } value)
-            {
-                var commandResult = Json(value);
-                text.Append(
-                    text.Length + commandResult.Length + 10 <= budget
-                        ? $", result {commandResult}"
-                        : ", result omitted: too large to show"
-                );
-            }
+        if (Command is not { } command)
+            return;
 
-            text.Append('\n');
+        text.Append(
+            command switch
+            {
+                CommandExecuted => "command executed",
+                CommandNotExecuted => "command not executed",
+            }
+        );
+        if (command is CommandExecuted { Result: { } value })
+        {
+            var commandResult = Json(value);
+            text.Append(
+                text.Length + commandResult.Length + 10 <= budget
+                    ? $", result {commandResult}"
+                    : ", result omitted: too large to show"
+            );
         }
 
+        text.Append('\n');
+    }
+}
+
+internal sealed record EditReceipt(WrittenEdit Written) : ToolResult
+{
+    public DiagnosticReport? Diagnostics { get; init; }
+
+    public IReadOnlyList<string> Warnings { get; init; } = [];
+
+    // The client must learn which files changed, so the receipt drops trailing operations instead of failing
+    public override bool MustDeliver => true;
+
+    internal override void Write(StringBuilder text, int budget)
+    {
+        Written.Write(text, "applied", "Roslyn synchronized", budget);
         AppendWarnings(text, Warnings, budget);
         Diagnostics?.Write(text, budget);
     }

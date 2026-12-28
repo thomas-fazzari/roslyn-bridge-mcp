@@ -3,29 +3,24 @@
 
 namespace RoslynBridge.Model;
 
-/// <param name="Candidates">Values the client can send instead, such as the symbols an ambiguous name may mean.</param>
-/// <param name="RpcCode">The JSON-RPC error code of a failed Roslyn request.</param>
-internal record ToolError(
-    string Code,
-    string Message,
-    IReadOnlyList<SymbolItem>? Candidates = null,
-    int? RpcCode = null
-)
+internal closed record ToolError(string Code, string Message)
 {
     public static ToolError InvalidRequest(string message) =>
-        new(ErrorCodes.INVALID_REQUEST, message);
+        new PlainError(ErrorCodes.INVALID_REQUEST, message);
 
-    public static ToolError InvalidLspData(string message) => new(ErrorCodes.LSP, message);
+    public static ToolError InvalidLspData(string message) =>
+        new PlainError(ErrorCodes.LSP, message);
 
-    public static ToolError StaleEdit(string message) => new(ErrorCodes.STALE_EDIT, message);
+    public static ToolError StaleEdit(string message) =>
+        new PlainError(ErrorCodes.STALE_EDIT, message);
 
-    public static ToolError Io(string message) => new(ErrorCodes.IO, message);
+    public static ToolError Io(string message) => new PlainError(ErrorCodes.IO, message);
 
     /// <summary>
     /// A cancellation that reaches a step which must report the files it already wrote.
     /// </summary>
     public static ToolError Cancelled(OperationCanceledException exception) =>
-        new(ErrorCodes.CANCELLED, exception.Message);
+        new PlainError(ErrorCodes.CANCELLED, exception.Message);
 
     /// <summary>
     /// Whether Roslyn, the file system or a timeout failed, as opposed to a request that is wrong.
@@ -37,7 +32,11 @@ internal record ToolError(
     /// Whether Roslyn cancelled the request itself, as it does when the workspace changes. That says nothing about the request.
     /// </summary>
     public bool IsRoslynCancellation =>
-        RpcCode is LspErrorCodes.REQUEST_CANCELLED or LspErrorCodes.SERVER_CANCELLED;
+        this
+            is RpcError
+            {
+                RpcCode: LspErrorCodes.REQUEST_CANCELLED or LspErrorCodes.SERVER_CANCELLED
+            };
 
     /// <summary>
     /// Whether a file system call failed for a reason outside the bridge, such as a locked or unreadable file.
@@ -45,6 +44,18 @@ internal record ToolError(
     public static bool IsIo(Exception exception) =>
         exception is IOException or UnauthorizedAccessException;
 }
+
+internal sealed record PlainError(string Code, string Message) : ToolError(Code, Message);
+
+/// <param name="RpcCode">The JSON-RPC error code of a failed Roslyn request.</param>
+internal sealed record RpcError(string Message, int RpcCode) : ToolError(ErrorCodes.LSP, Message);
+
+/// <param name="Candidates">Values the client can send instead, such as the symbols an ambiguous name may mean.</param>
+internal sealed record SymbolError(
+    string Code,
+    string Message,
+    IReadOnlyList<SymbolItem> Candidates
+) : ToolError(Code, Message);
 
 internal sealed record Success
 {

@@ -5,30 +5,23 @@ namespace RoslynBridge.Contracts;
 
 /// <summary>
 /// A workspace change that stopped after it wrote files.
-/// The receipt lists what it wrote.
 /// </summary>
 internal sealed record EditFailure : ToolError
 {
-    public EditFailure(
-        ToolError cause,
-        EditReceipt receipt,
-        EditApplicationPhase phase,
-        string? failedPath = null,
-        FileChange? failedOperation = null
-    )
+    public EditFailure(ToolError cause, WrittenEdit written, EditStep step, bool applied)
         : base(cause.Code, cause.Message)
     {
-        Receipt = receipt;
-        Phase = phase;
-        FailedPath = failedPath;
-        FailedOperation = failedOperation;
+        Cause = cause;
+        Written = written;
+        Step = step;
+        Applied = applied;
     }
 
-    public EditReceipt Receipt { get; init; }
+    public ToolError Cause { get; }
 
-    public EditApplicationPhase Phase { get; }
+    public WrittenEdit Written { get; init; }
 
-    public string? FailedPath { get; }
+    public EditStep Step { get; }
 
-    public FileChange? FailedOperation { get; }
+    public bool Applied { get; }
 }

@@ -54,7 +54,7 @@ internal sealed class RoslynProcess(Process process) : IRoslynServer
         };
         startInfo.ArgumentList.Add("--stdio");
 
-        if (options.Solution is null && options.Projects.Count == 0)
+        if (options.Load is AutomaticLoad)
             startInfo.ArgumentList.Add("--autoLoadProjects");
 
         startInfo.ArgumentList.Add("--logLevel");

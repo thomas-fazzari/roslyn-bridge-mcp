@@ -148,11 +148,11 @@ internal sealed partial class WorkspaceEditService(WorkspacePaths paths)
         var writes = new List<FileWrite>();
         var createdDirectories = new List<string>();
         var completedOperations = new List<FileOperation>();
-        ApplyFailure? failure;
+        EditOutcome outcome;
         (ToolError Error, string Path)? cleanupFailure;
         try
         {
-            failure = await ApplyMutationsAsync(
+            outcome = await ApplyMutationsAsync(
                 planned.Documents,
                 planned.Snapshot,
                 writes,
@@ -168,39 +168,12 @@ internal sealed partial class WorkspaceEditService(WorkspacePaths paths)
         }
 
         BridgeTelemetry.EditOperations.Record(completedOperations.Count);
-        return CompleteApply(completedOperations, failure, cleanupFailure);
+        return outcome is WrittenEdit written && cleanupFailure is var (error, path)
+            ? new EditFailure(error, written, new CleanupStep(path), applied: true)
+            : outcome;
     }
 
-    private static EditOutcome CompleteApply(
-        List<FileOperation> completedOperations,
-        ApplyFailure? failure,
-        (ToolError Error, string Path)? cleanupFailure
-    )
-    {
-        if (failure is not null)
-        {
-            return completedOperations.Count == 0
-                ? new EditRejected(failure.Error)
-                : new EditFailure(
-                    failure.Error,
-                    new EditReceipt(Applied: false, completedOperations),
-                    EditApplicationPhase.Write,
-                    failure.Mutation?.Path,
-                    failure.Mutation?.Operation
-                );
-        }
-
-        return cleanupFailure is { Error: var cleanupError, Path: var cleanupPath }
-            ? new EditFailure(
-                cleanupError,
-                new EditReceipt(Applied: true, completedOperations),
-                EditApplicationPhase.Cleanup,
-                cleanupPath
-            )
-            : new EditReceipt(Applied: true, completedOperations);
-    }
-
-    private async Task<ApplyFailure?> ApplyMutationsAsync(
+    private async Task<EditOutcome> ApplyMutationsAsync(
         List<EditedDocument> documents,
         WorkspaceSnapshot snapshot,
         List<FileWrite> writes,
@@ -216,77 +189,105 @@ internal sealed partial class WorkspaceEditService(WorkspacePaths paths)
                 is ToolError error
             )
             {
-                return new ApplyFailure(error, Mutation: null);
+                return new EditRejected(error);
             }
 
             if (EnsureCurrent(documents, snapshot, cancellationToken) is ToolError staleError)
-                return new ApplyFailure(staleError, Mutation: null);
+                return new EditRejected(staleError);
         }
         catch (Exception exception) when (ToolError.IsIo(exception))
         {
-            return new ApplyFailure(ToolError.Io(exception.Message), Mutation: null);
+            return new EditRejected(ToolError.Io(exception.Message));
         }
 
         cancellationToken.ThrowIfCancellationRequested();
-        return Mutate(documents, writes, completedOperations);
-    }
-
-    private ApplyFailure? Mutate(
-        List<EditedDocument> documents,
-        List<FileWrite> writes,
-        List<FileOperation> completedOperations
-    )
-    {
-        PendingMutation? current = null;
-        try
+        foreach (var mutation in Mutations(documents, writes))
         {
-            foreach (var write in writes)
+            if (Run(mutation) is ToolError error)
             {
-                current = new(write.Destination.RelativePath, write.Receipt.Kind);
-                if (paths.Recheck(write.Destination) is ToolError error)
-                    return new ApplyFailure(error, current);
-
-                File.Move(write.Temporary, write.Destination.FullPath, overwrite: true);
-                completedOperations.Add(write.Receipt);
-            }
-
-            foreach (
-                var document in documents.Where(document =>
-                    document is { CaseOnlyRename: true, Content: not null }
-                )
-            )
-            {
-                current = new(document.Path.RelativePath, FileChange.Rename);
-                File.Move(document.OriginalPath.FullPath, document.Path.FullPath, overwrite: true);
-                completedOperations.Add(
-                    new(
-                        document.Path.RelativePath,
-                        FileChange.Rename,
-                        document.OriginalPath.RelativePath
-                    )
+                return EditOutcome.Failed(
+                    error,
+                    new WrittenEdit(completedOperations),
+                    new WriteStep(mutation.Attempted),
+                    applied: false
                 );
             }
 
-            foreach (
-                var document in documents.Where(document =>
-                    document is { Changed: true, Content: null }
-                )
+            completedOperations.Add(mutation.Receipt);
+        }
+
+        return new WrittenEdit(completedOperations);
+    }
+
+    private IEnumerable<FileMutation> Mutations(
+        List<EditedDocument> documents,
+        List<FileWrite> writes
+    )
+    {
+        foreach (var write in writes)
+        {
+            var attempted = write.Receipt with { Path = write.Destination.RelativePath };
+            yield return new FileMutation(attempted, write.Receipt, () => MoveIntoPlace(write));
+        }
+
+        foreach (
+            var document in documents.Where(document =>
+                document is { CaseOnlyRename: true, Content: not null }
             )
-            {
-                current = new(document.Path.RelativePath, FileChange.Delete);
-                if (paths.Recheck(document.Path) is ToolError error)
-                    return new ApplyFailure(error, current);
+        )
+        {
+            var renamed = new FileRenamed(
+                document.OriginalPath.RelativePath,
+                document.Path.RelativePath
+            );
+            yield return new FileMutation(renamed, renamed, () => RenameCase(document));
+        }
 
-                File.Delete(document.Path.FullPath);
-                completedOperations.Add(new(document.Path.RelativePath, FileChange.Delete));
-            }
+        foreach (
+            var document in documents.Where(document =>
+                document is { Changed: true, Content: null }
+            )
+        )
+        {
+            var deleted = new FileDeleted(document.Path.RelativePath);
+            yield return new FileMutation(deleted, deleted, () => Delete(document.Path));
+        }
+    }
 
-            return null;
+    private static Result Run(FileMutation mutation)
+    {
+        try
+        {
+            return mutation.Apply();
         }
         catch (Exception exception) when (ToolError.IsIo(exception))
         {
-            return new ApplyFailure(ToolError.Io(exception.Message), current);
+            return ToolError.Io(exception.Message);
         }
+    }
+
+    private Result MoveIntoPlace(FileWrite write)
+    {
+        if (paths.Recheck(write.Destination) is ToolError error)
+            return error;
+
+        File.Move(write.Temporary, write.Destination.FullPath, overwrite: true);
+        return Result.Success;
+    }
+
+    private static Result RenameCase(EditedDocument document)
+    {
+        File.Move(document.OriginalPath.FullPath, document.Path.FullPath, overwrite: true);
+        return Result.Success;
+    }
+
+    private Result Delete(WorkspaceFilePath path)
+    {
+        if (paths.Recheck(path) is ToolError error)
+            return error;
+
+        File.Delete(path.FullPath);
+        return Result.Success;
     }
 
     private (ToolError Error, string Path)? CleanupTemporaryFiles(List<FileWrite> writes)
@@ -615,11 +616,13 @@ internal sealed partial class WorkspaceEditService(WorkspacePaths paths)
     }
 
     // A case-only rename reports its write under the original path and its rename under both paths
-    private static FileOperation WriteReceipt(EditedDocument document) =>
-        new(
-            (document.CaseOnlyRename ? document.OriginalPath : document.Path).RelativePath,
-            document.Original is null ? FileChange.Create : FileChange.Change
-        );
+    private static FileOperation WriteReceipt(EditedDocument document)
+    {
+        var path = document.CaseOnlyRename ? document.OriginalPath : document.Path;
+        return document.Original is null
+            ? new FileCreated(path.RelativePath)
+            : new FileChanged(path.RelativePath);
+    }
 
     private static Result CheckSize(
         Dictionary<WorkspaceFilePath, EditedDocument>.ValueCollection documents
@@ -640,9 +643,11 @@ internal sealed partial class WorkspaceEditService(WorkspacePaths paths)
             : Result.Success;
     }
 
-    private readonly record struct PendingMutation(string Path, FileChange Operation);
-
-    private sealed record ApplyFailure(ToolError Error, PendingMutation? Mutation);
+    private sealed record FileMutation(
+        FileOperation Attempted,
+        FileOperation Receipt,
+        Func<Result> Apply
+    );
 
     private sealed record FileWrite(
         WorkspaceFilePath Destination,

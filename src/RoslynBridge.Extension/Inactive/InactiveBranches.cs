@@ -139,11 +139,11 @@ internal static class InactiveBranches
                     .Select(position =>
                         (Position: position, Change: SmallestChange(root, position, documents))
                     )
-                    .GroupBy(entry => entry.Change.Label, StringComparer.Ordinal)
+                    .GroupBy(entry => entry.Change?.Label, StringComparer.Ordinal)
             )
             {
                 List<int> held = [.. branch.Select(entry => entry.Position)];
-                if (branch.First().Change is not { Label: { } label, Symbols: { } changes })
+                if (branch.First().Change is not (var label, var changes))
                 {
                     left.Add(new InactiveSites(documents, held));
                     continue;
@@ -178,7 +178,7 @@ internal static class InactiveBranches
         );
     }
 
-    private static Change SmallestChange(
+    private static Change? SmallestChange(
         SyntaxNode root,
         int position,
         IReadOnlyList<Document> documents
@@ -191,7 +191,7 @@ internal static class InactiveBranches
             .OfType<IReadOnlyDictionary<string, bool>>()
             .MinBy(changes => changes.Count);
         if (symbols is null)
-            return new Change(Label: null, Symbols: null);
+            return null;
 
         var names = symbols
             .OrderBy(change => change.Key, StringComparer.Ordinal)
@@ -273,11 +273,7 @@ internal static class InactiveBranches
         }
     }
 
-    /// <param name="Label">Null, like the symbols, when no change compiles the branch.</param>
-    private readonly record struct Change(
-        string? Label,
-        IReadOnlyDictionary<string, bool>? Symbols
-    );
+    private readonly record struct Change(string Label, IReadOnlyDictionary<string, bool> Symbols);
 
     private sealed record Branches(
         IReadOnlyDictionary<string, bool> Changes,
