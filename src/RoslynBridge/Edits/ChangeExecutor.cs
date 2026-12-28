@@ -10,7 +10,7 @@ using RoslynBridge.Workspace;
 namespace RoslynBridge.Edits;
 
 /// <summary>
-/// Previews and applies changes. A failure after a write makes Roslyn reload the workspace from disk.
+/// A failure after a write makes Roslyn reload the workspace from disk.
 /// </summary>
 internal sealed partial class ChangeExecutor(
     RoslynSession session,
@@ -72,9 +72,6 @@ internal sealed partial class ChangeExecutor(
         };
     }
 
-    /// <summary>
-    /// Resolves the code action at <paramref name="actionIndex"/> and completes its edit.
-    /// </summary>
     public async Task<Result<ToolResult>> CompleteAsync(
         ActionChoices choices,
         int? actionIndex,
@@ -92,7 +89,6 @@ internal sealed partial class ChangeExecutor(
             );
         }
 
-        // CompleteAsync rejects a stale snapshot before any preview or write
         var resolution = await session.Connection.ResolveCodeActionAsync(choice, cancellationToken);
         if (resolution.IsError(out var error, out var resolved))
             return error;
@@ -142,7 +138,6 @@ internal sealed partial class ChangeExecutor(
         return (snapshot with { DocumentVersions = versions }, value);
     }
 
-    // The edit stays usable without the check, so a failed check is itself a warning
     private async Task<Result<IReadOnlyList<string>>> WarningsAsync(
         ProposedEdit change,
         PlannedEdit planned,
@@ -226,7 +221,6 @@ internal sealed partial class ChangeExecutor(
         }
     }
 
-    // The edit is already applied, so a failed check returns the receipt without diagnostics
     private async Task<EditReceipt> WithDiagnosticsAsync(
         EditReceipt receipt,
         CancellationToken cancellationToken
@@ -257,7 +251,6 @@ internal sealed partial class ChangeExecutor(
         };
     }
 
-    // One sync covers the edit and all command callbacks.
     private async Task<Result<EditReceipt>> FinishAsync(
         EditOutcome outcome,
         int generation,
@@ -317,14 +310,13 @@ internal sealed partial class ChangeExecutor(
             .Connection.ExecuteCommandAsync(command, callbacks.ApplyAsync, cancellationToken)
             .OrCancelledAsync();
 
-        // Late callbacks must finish before the receipt is read
         await callbacks.StopAsync();
 
         return callbacks.Complete(executed);
     }
 
     /// <summary>
-    /// Reloads Roslyn when a created C# file stays outside every project.
+    /// Reloads Roslyn when a created or renamed C# file stays outside every project.
     /// </summary>
     private async Task<Result> SynchronizeAsync(
         WrittenEdit written,

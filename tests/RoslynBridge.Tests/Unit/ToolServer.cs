@@ -53,9 +53,6 @@ internal sealed class ToolServer : IAsyncDisposable
         return StartAsync(server, cancellationToken);
     }
 
-    /// <summary>
-    /// A server whose calls name their workspace.
-    /// </summary>
     public static Task<ToolServer> StartAsync(
         LaunchArguments arguments,
         RoslynLauncher launcher,

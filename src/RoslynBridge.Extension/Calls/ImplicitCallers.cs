@@ -7,7 +7,6 @@ using Microsoft.CodeAnalysis.FindSymbols;
 namespace RoslynBridge.Extension;
 
 /// <param name="Caller">The member that holds the call, as the callers finder of Roslyn names it.</param>
-/// <param name="Site">The token that the call is reported at.</param>
 /// <param name="Through">The base or interface member the call goes through, or null for a direct call.</param>
 internal readonly record struct ImplicitCaller(ISymbol Caller, Location Site, ISymbol? Through);
 
@@ -15,8 +14,7 @@ internal readonly record struct ImplicitCaller(ISymbol Caller, Location Site, IS
 /// Finds the calls of a member that the compiler inserts without call syntax, which Roslyn's finders miss.
 /// </summary>
 /// <remarks>
-/// <para>A scan binds only the syntax that can hide such a call, in the projects that can see the member or its bases.</para>
-/// <para>A call of an implicit user-defined conversion is not found, since that needs the binding of all code.</para>
+/// A call of an implicit user-defined conversion is not found, since that needs the binding of all code.
 /// </remarks>
 internal static class ImplicitCallers
 {
@@ -103,7 +101,6 @@ internal static class ImplicitCallers
         if (root is null)
             return;
 
-        // A candidate inside a walked one is walked with it
         SemanticModel? model = null;
         var walked = 0;
         foreach (var node in root.DescendantNodes().Where(node => scans.IsCandidate(node)))

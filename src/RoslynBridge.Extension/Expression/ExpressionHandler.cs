@@ -164,7 +164,6 @@ internal sealed class ExpressionHandler
                 ]
             );
 
-    // The declaration that a name finds, with an extension method in its static form
     private static ISymbol Definition(ISymbol symbol) =>
         symbol is IMethodSymbol { ReducedFrom: { } reduced }
             ? reduced.OriginalDefinition
@@ -227,7 +226,6 @@ internal sealed class ExpressionHandler
         return expression;
     }
 
-    // A member name stands for its whole access, a callee for its call and a created type for its creation
     private static ExpressionSyntax? Enclosing(ExpressionSyntax expression) =>
         expression.Parent switch
         {
@@ -357,7 +355,6 @@ internal sealed class ExpressionHandler
         }
     }
 
-    // A reference reads as the name it points at
     private static string PlainText(XNode node) =>
         node switch
         {

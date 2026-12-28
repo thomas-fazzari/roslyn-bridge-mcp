@@ -5,12 +5,6 @@ using BenchmarkDotNet.Attributes;
 
 namespace RoslynBridge.Benchmarks;
 
-/// <summary>
-/// Starts one bridge per benchmark process.
-/// </summary>
-/// <remarks>
-/// The workspace is loaded before any timed call.
-/// </remarks>
 public abstract class BridgeBenchmarks : IAsyncDisposable
 {
     private protected BridgeSession Session { get; } = new();

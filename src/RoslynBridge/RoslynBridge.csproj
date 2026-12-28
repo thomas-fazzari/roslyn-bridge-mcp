@@ -22,7 +22,7 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <!-- MSBuild derives a shorter name when the project path goes through a symlink -->
+    <!-- MSBuild derives a shorter name when the project path goes through a symlink (https://github.com/dotnet/sdk/issues/24458) -->
     <EmbeddedResource
       Include="Lsp/ClientCapabilities.json"
       LogicalName="RoslynBridge.Lsp.ClientCapabilities.json"

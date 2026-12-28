@@ -119,7 +119,7 @@ internal sealed partial class NavigateHandler
         );
     }
 
-    // Outgoing calls also list property, field and constant accesses, which hide the calls
+    // Outgoing calls also list property, field and constant accesses. They are not invocable
     private async Task<Result<ToolResult>> CalleesInAsync(
         AtSymbolRequest request,
         DocumentPosition position,

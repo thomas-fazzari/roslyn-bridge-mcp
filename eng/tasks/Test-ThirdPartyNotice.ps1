@@ -12,7 +12,6 @@ $report = dotnet list src/RoslynBridge package --include-transitive --format jso
 $packages = $report.projects.frameworks | ForEach-Object { $_.topLevelPackages; $_.transitivePackages }
 $shipped = @($packages.id | Where-Object { $_ -and $_ -cnotin $analyzers } | Sort-Object -Unique -CaseSensitive)
 
-# Each package is a "- `Id`: ..." line under the "NuGet packages" heading
 $inPackages = $false
 $listed = @(
     foreach ($line in Get-Content $notices) {

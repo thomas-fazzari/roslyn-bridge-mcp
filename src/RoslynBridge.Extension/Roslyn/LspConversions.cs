@@ -79,9 +79,6 @@ internal static class LspConversions
                 ? symbol.Name
                 : symbol.ToDisplayString(_memberFormat);
 
-        /// <summary>
-        /// The LSP SymbolKind of a symbol.
-        /// </summary>
         public int LspKind =>
             (int)(
                 symbol switch

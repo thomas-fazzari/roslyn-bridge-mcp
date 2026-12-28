@@ -10,10 +10,6 @@ internal sealed class FileSelection(WorkspacePaths paths)
     internal const int MAXIMUM_FILES = 1000;
     private const int MAXIMUM_BRACE_DEPTH = 32;
 
-    /// <summary>
-    /// Selects the files of <paramref name="file"/>, or fails when they are more than <see cref="MAXIMUM_FILES"/>.
-    /// </summary>
-    /// <param name="tool">The tool named in the error, such as Diagnostics.</param>
     public Result<WorkspaceFilePath[]> SelectAtMost(
         string? file,
         string tool,

@@ -1,7 +1,6 @@
 #!/usr/bin/env -S pwsh -NoProfile
 #Requires -Version 7.4
 
-# Checks PowerShell files with PSScriptAnalyzer, or fixes them with -Fix
 param([switch] $Fix, [Parameter(Mandatory, ValueFromRemainingArguments)][string[]] $Path)
 
 $ErrorActionPreference = 'Stop'

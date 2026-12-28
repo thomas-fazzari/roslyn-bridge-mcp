@@ -21,7 +21,6 @@ internal sealed record DiagnosticFilter(
 
 internal sealed class DiagnosticScanner(RoslynSession session)
 {
-    /// <param name="files">C# files.</param>
     public async Task<Result<DiagnosticReport>> ScanAsync(
         IReadOnlyCollection<WorkspaceFilePath> files,
         DiagnosticFilter filter,
@@ -170,7 +169,8 @@ internal static class LspDiagnosticExtensions
 {
     extension(LspDiagnostic diagnostic)
     {
-        // LSP leaves a missing severity to the client. Reporting it as an error keeps it visible
+        // LSP recommends that a client reads a missing severity as an error
+        // https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/#diagnostic
         public DiagnosticSeverity ToSeverity() =>
             diagnostic.Severity is { } severity && Enum.IsDefined((DiagnosticSeverity)severity)
                 ? (DiagnosticSeverity)severity

@@ -132,7 +132,6 @@ internal sealed class RoslynTestWorkspace : IAsyncDisposable
         return process.ExitCode;
     }
 
-    // Disposal only logs cleanup errors, so they cannot replace the failure of the test
     public async ValueTask DisposeAsync()
     {
         var output = TestContext.Current.TestOutputHelper;

@@ -13,7 +13,7 @@ namespace RoslynBridge.Benchmarks;
 /// Median of a build divided by the baseline median.
 /// </summary>
 /// <remarks>
-/// The built-in Ratio averages per-sample ratios, so slow outliers skew it.
+/// The built-in Ratio averages per-sample ratios, so slow outliers skew it. <see href="https://benchmarkdotnet.org/articles/features/baselines.html"/>
 /// </remarks>
 internal sealed class MedianRatioColumn : BaselineCustomColumn
 {

@@ -59,7 +59,6 @@ public sealed class AmbiguousSymbolTests : TempWorkspaceTests
 
         members.Should().BeSuccessful();
         ResponseText(members).Should().Contain("method Add()");
-        // Source reads any declaration, so the enum member stays a candidate
         source.Should().BeError(ErrorCodes.AMBIGUOUS_SYMBOL);
     }
 }

@@ -21,19 +21,19 @@ Keep `T?` when `null` has one clear meaning. Never pair an enum or a `bool` with
 
 ## Declarations
 
-- Mark a union `readonly union` and declare each case as its own `sealed record` beside it. Give a case without data a private constructor and a static `Instance` property.
+- Mark a union `readonly union`. Declare each case as its own `sealed record` beside it. Give a case without data a private constructor and a static `Instance` property.
 - Seal every leaf of a `closed record` hierarchy, or mark an intermediate subgroup `closed`. Never write `closed abstract`.
-- Give a union a member only for a value that each case computes differently, such as `LocationFile.Text`. A member that only reads the same field from every case means a `closed record` with the field on the base, such as `FileOperation.Path`.
+- Give a union a member only for a value that each case computes differently, such as `LocationFile.Text`. For a member that only reads the same field from every case, use a `closed record` with the field on the base, such as `FileOperation.Path`.
 
 ## Exhaustiveness
 
-- Use `switch` expressions, not `switch` statements, over unions, closed hierarchies and our enums.
+- Use `switch` expressions over unions, closed hierarchies and our enums. Do not write `switch` statements over them.
 - Never write `_`, `var` or `default` over a closed set we own. List ignored cases with `or`, or use `if (value is Case x)` when only one case matters.
 - After you add or change a union or a closed hierarchy, delete one arm, confirm that the build fails with `CS8509`, then restore the arm.
 
 ## Union pitfalls
 
-- A union has no `==`. Its built-in `Equals` compares the case contents by value, so never write `Equals`, `GetHashCode` or `==` by hand. Use `.Equals`, or `Nullable.Equals` for `T?`.
+- A union has no `==`. Its built-in `Equals` compares the case contents by value. Never write `Equals`, `GetHashCode` or `==` by hand. Use `.Equals`, or `Nullable.Equals` for `T?`.
 - A union never equals a bare case. Cast the expected value in an assertion: `.Be((EditStep)CommandStep.Instance)`.
 - A boxed union does not match its case types. `OfType<Case>()` on a sequence of unions returns nothing (`CA2021`). Match with `is` in a lambda instead.
 - `default(TUnion)` matches no case, and a `switch` over it throws `SwitchExpressionException`. Reject it where it enters, never with `_`.

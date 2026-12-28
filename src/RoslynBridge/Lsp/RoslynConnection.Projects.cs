@@ -53,7 +53,6 @@ internal sealed partial class RoslynConnection
                 if (membership is Membership.InProject)
                     continue;
 
-                // A file that existed at load and is still outside a project stays there
                 if (membership is Membership.Unknown || Documents.IsCreated(file.First))
                     waiting.Add(file);
                 else

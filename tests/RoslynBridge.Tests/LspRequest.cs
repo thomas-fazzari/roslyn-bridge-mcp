@@ -11,9 +11,6 @@ using RoslynBridge.Features.Symbols;
 
 namespace RoslynBridge.Tests;
 
-/// <summary>
-/// The arguments of one tool call, with the action naming the tool that owns it.
-/// </summary>
 internal sealed record LspRequest
 {
     public required LspAction Action { get; init; }
@@ -73,7 +70,6 @@ internal sealed record LspRequest
 
     public bool IsEdit => Enum.TryParse<EditAction>(Action.ToString(), out _);
 
-    // The tool that owns the action, with flat arguments, as an agent would call it
     public (string Tool, Dictionary<string, object?> Arguments) ToolCall()
     {
         var (tool, parameters) = Action switch

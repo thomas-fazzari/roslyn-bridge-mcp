@@ -43,7 +43,6 @@ internal static class EditErrors
                 && after.Project.Solution.GetDocument(document.Id) is { } edited
             )
             {
-                // Errors that stay in another edited file did not move into this created file
                 Subtract(previous, [.. await ErrorsAsync(edited, origin, cancellationToken)]);
             }
 

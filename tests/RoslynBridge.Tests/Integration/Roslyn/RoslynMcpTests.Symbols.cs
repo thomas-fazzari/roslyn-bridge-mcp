@@ -62,7 +62,6 @@ public sealed partial class RoslynMcpTests
     [Fact(Explicit = true, Timeout = TEST_TIMEOUT_MILLISECONDS)]
     public async Task ReportsAPositionBesideANameInsteadOfAnEmptyResultAsync()
     {
-        // In `    string Greet(string name);`, 25 is on name and 30 on the semicolon
         const int GREET_LINE = 5;
         const int NAME_CHARACTER = 25;
         const int SEMICOLON_CHARACTER = 30;
@@ -95,7 +94,6 @@ public sealed partial class RoslynMcpTests
     [Fact(Explicit = true, Timeout = TEST_TIMEOUT_MILLISECONDS)]
     public async Task ReportsNoSymbolForACharacterPastTheEndOfTheLineAsync()
     {
-        // Counter.cs line 6 is empty, character 17 falls on Step of line 7, and the file ends on line 25
         const string COUNTER_FILE = "Application/Counter.cs";
         const int EMPTY_LINE = 6;
         const int NEXT_LINE_CHARACTER = 17;
@@ -136,7 +134,6 @@ public sealed partial class RoslynMcpTests
     [Fact(Explicit = true, Timeout = TEST_TIMEOUT_MILLISECONDS)]
     public async Task TellsAMissedSymbolFromARejectedNameOnRenameAsync()
     {
-        // In `namespace Sample.Contracts;`, 18 is on Contracts and 28 past the semicolon
         const int NAMESPACE_CHARACTER = 18;
         const int LINE_END_CHARACTER = 28;
         var cancellationToken = TestContext.Current.CancellationToken;

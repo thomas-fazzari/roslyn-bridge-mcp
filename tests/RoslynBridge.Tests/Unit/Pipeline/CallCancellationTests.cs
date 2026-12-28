@@ -105,7 +105,6 @@ public sealed class CallCancellationTests : TempWorkspaceTests
             FakeServer(server =>
             {
                 server.Capabilities = LspCapabilityJson.WillRenameFiles();
-                // The bridge asks for the project contexts only after it wrote the files
                 server.Handle = async (method, _) =>
                 {
                     if (method is not LspMethods.TEXT_DOCUMENT_GET_PROJECT_CONTEXTS)
@@ -136,7 +135,6 @@ public sealed class CallCancellationTests : TempWorkspaceTests
             StartupTimeout = TimeSpan.FromSeconds(1),
             RequestTimeout = TimeSpan.FromMilliseconds(500),
         };
-        // The bridge waits for a project to pick up the moved file until the call times out
         var outsideEveryProject = new JsonObject
         {
             ["_vs_projectContexts"] = new JsonArray(

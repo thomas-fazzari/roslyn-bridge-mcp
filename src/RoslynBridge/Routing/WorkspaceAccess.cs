@@ -102,7 +102,7 @@ internal sealed class WorkspaceAccess
         );
 
     /// <summary>
-    /// Resolves links in every path segment. .NET checks only the last segment.
+    /// Resolves links in every path segment. .NET checks only the last segment. <see href="https://github.com/dotnet/runtime/issues/118719"/>
     /// </summary>
     private static string RealPath(string fullPath)
     {
@@ -115,7 +115,6 @@ internal sealed class WorkspaceAccess
             if (name is ".")
                 continue;
 
-            // We resolve each link before taking the parent directory.
             if (name is "..")
             {
                 current = Path.GetDirectoryName(current) ?? current;

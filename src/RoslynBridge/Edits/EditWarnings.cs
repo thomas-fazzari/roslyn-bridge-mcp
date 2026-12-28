@@ -7,9 +7,6 @@ using RoslynBridge.Symbols;
 
 namespace RoslynBridge.Edits;
 
-/// <summary>
-/// The result lines for code that an edit can break without a diagnostic in the changed files.
-/// </summary>
 internal static class EditWarnings
 {
     public static IEnumerable<string> Unbound(

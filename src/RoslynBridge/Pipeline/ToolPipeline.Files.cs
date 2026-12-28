@@ -40,7 +40,6 @@ internal sealed partial class ToolPipeline
         if (files.IsError(out var filesError, out var known))
             return filesError;
 
-        // rename_file may move any file, while every other tool reads C# files
         var candidates =
             scope is FileScope.AnyFile ? known : known.Where(WorkspacePaths.IsCSharpFile);
         var resolved = new Dictionary<string, string>(StringComparer.Ordinal);
@@ -72,7 +71,6 @@ internal sealed partial class ToolPipeline
             file is not null && resolved.TryGetValue(file, out var path) ? path : file;
     }
 
-    // a glob selects files without naming one
     private bool IsMissingFile(FileScope scope, string name) =>
         !string.IsNullOrWhiteSpace(name)
         && (scope is not FileScope.CSharpOrGlob || name.AsSpan().IndexOfAny(_globCharacters) < 0)

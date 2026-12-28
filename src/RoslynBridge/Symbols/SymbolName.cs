@@ -65,7 +65,6 @@ internal sealed record SymbolName(ImmutableArray<string> Segments, string? Param
     public LspSymbolKind CorrectedKind(LspSymbolKind reported) =>
         reported is LspSymbolKind.Method && NamesItsType ? LspSymbolKind.Constructor : reported;
 
-    // A member cannot have the name of its type, except a constructor
     private bool NamesItsType =>
         Segments is [.., var type, var member]
         && string.Equals(BaseName(type), member, StringComparison.Ordinal);
@@ -80,9 +79,6 @@ internal sealed record SymbolName(ImmutableArray<string> Segments, string? Param
             .All(pair => SegmentSelects(pair.First, pair.Second, exact))
         && (Parameters is null || ParametersSelect(Parameters, declared.Parameters, exact));
 
-    /// <summary>
-    /// Returns a segment without its generic arity, as written in source.
-    /// </summary>
     public static string BaseName(string segment)
     {
         var arity = segment.IndexOf('`', StringComparison.Ordinal);

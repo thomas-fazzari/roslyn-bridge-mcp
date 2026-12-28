@@ -76,38 +76,22 @@ internal sealed class FakeRoslynServer : IRoslynServer
 
     /// <summary>
     /// On cancellation, references, extension dispatch and project contexts stop waiting for a reply.
-    /// The default handler returns null.
     /// </summary>
     public Func<string, JsonNode?, Task<JsonNode?>> Handle { get; set; } =
         (_, _) => Task.FromResult<JsonNode?>(null);
 
-    /// <summary>
-    /// Completes when the fake reports the project load. Defaults to at once.
-    /// </summary>
     public Task ProjectLoad { get; set; } = Task.CompletedTask;
 
-    /// <summary>
-    /// Completes as soon as the server receives the initialized notification.
-    /// </summary>
     public Task Initialized => _initialized.Task;
 
     private readonly TaskCompletionSource _initialized = new(
         TaskCreationOptions.RunContinuationsAsynchronously
     );
 
-    /// <summary>
-    /// The capabilities of the initialize answer. Defaults to none.
-    /// </summary>
     public JsonObject Capabilities { get; set; } = [];
 
-    /// <summary>
-    /// The hover contents at every position. Defaults to a plain string, so every position has a symbol.
-    /// </summary>
     public JsonNode HoverContents { get; set; } = "symbol";
 
-    /// <summary>
-    /// Runs before the fake answers the shutdown request. Defaults to nothing.
-    /// </summary>
     public Func<Task> OnShutdown { get; set; } = () => Task.CompletedTask;
 
     /// <summary>
@@ -137,9 +121,6 @@ internal sealed class FakeRoslynServer : IRoslynServer
         CancellationToken cancellationToken
     ) => _rpc.InvokeWithParameterObjectAsync<JsonNode?>(method, parameters, cancellationToken);
 
-    /// <summary>
-    /// Returns after the bridge answers a request sent after the notification, so it has handled it.
-    /// </summary>
     public Task ReportProgressAsync(
         string token,
         JsonObject value,
@@ -151,9 +132,6 @@ internal sealed class FakeRoslynServer : IRoslynServer
             cancellationToken
         );
 
-    /// <summary>
-    /// Sends window/logMessage. Returns after the bridge answers a request sent after it, so it has handled it.
-    /// </summary>
     public Task LogMessageAsync(string message, CancellationToken cancellationToken) =>
         NotifyClientAsync(
             LspMethods.WINDOW_LOG_MESSAGE,

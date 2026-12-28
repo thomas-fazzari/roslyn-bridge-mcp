@@ -111,7 +111,6 @@ public sealed partial class RoslynMcpTests
         var rename = await workspace.AtAsync(LspAction.Rename, CONTRACT_TEST_FILE, "Greet(");
         await StartRoslynAsync(workspace);
 
-        // The watcher reports the file, so synchronization tries to open it
         await workspace.WriteFileAsync(
             BIG_FILE,
             "// " + new string('x', 1_100_000) + "\nnamespace Sample.Application;\n"
@@ -196,7 +195,6 @@ public sealed partial class RoslynMcpTests
             requestTimeoutSeconds: 1
         );
 
-        // The first reload starts Roslyn, the second restarts a running session
         await workspace.CallAsync(new LspRequest { Action = LspAction.Reload });
 
         var reload = await workspace.CallAsync(new LspRequest { Action = LspAction.Reload });

@@ -3,13 +3,10 @@ is_global = true
 # AnalysisLevel latest-all already raises every CA rule to an error.
 # This file lists only the rules that differ from that baseline or from each package default.
 
-# A regex with a constant pattern uses [GeneratedRegex]
 dotnet_diagnostic.SYSLIB1045.severity = error
 
-# Code style
 csharp_style_namespace_declarations = file_scoped
 dotnet_diagnostic.IDE0161.severity = warning
-# Unnecessary qualification: import the namespace instead
 dotnet_diagnostic.IDE0001.severity = warning
 dotnet_diagnostic.IDE0002.severity = warning
 dotnet_diagnostic.IDE0011.severity = warning
@@ -30,7 +27,6 @@ dotnet_diagnostic.IDE0250.severity = warning
 csharp_style_prefer_primary_constructors = true
 dotnet_diagnostic.IDE0290.severity = warning
 
-# Expression bodies wherever the body fits on one line
 csharp_style_expression_bodied_methods = true
 csharp_style_expression_bodied_constructors = true
 csharp_style_expression_bodied_operators = when_on_single_line
@@ -49,7 +45,6 @@ dotnet_diagnostic.IDE0027.severity = warning
 dotnet_diagnostic.IDE0053.severity = warning
 dotnet_diagnostic.IDE0061.severity = warning
 
-# Unused usings, members, parameters and assignments
 dotnet_diagnostic.IDE0005.severity = warning
 dotnet_diagnostic.IDE0051.severity = warning
 dotnet_diagnostic.IDE0052.severity = warning
@@ -58,7 +53,6 @@ dotnet_diagnostic.IDE0060.severity = warning
 # An ignored return value, such as the bool of TryAdd, needs no discard
 dotnet_diagnostic.IDE0058.severity = none
 
-# Naming
 dotnet_diagnostic.IDE1006.severity = warning
 dotnet_naming_rule.interfaces_start_with_i.severity = warning
 dotnet_naming_rule.interfaces_start_with_i.symbols = interfaces
@@ -89,7 +83,6 @@ dotnet_naming_symbols.private_fields.applicable_accessibilities = private, priva
 dotnet_naming_style.camel_case_underscore.required_prefix = _
 dotnet_naming_style.camel_case_underscore.capitalization = camel_case
 
-# .NET analyzers disabled
 dotnet_diagnostic.CA1014.severity = none
 dotnet_diagnostic.CA1031.severity = none
 dotnet_diagnostic.CA1032.severity = none
@@ -108,7 +101,6 @@ dotnet_diagnostic.CA1707.severity = none
 dotnet_diagnostic.CA1034.severity = none
 dotnet_diagnostic.CA1708.severity = none
 
-# Roslynator
 # The category setting only applies to rules enabled by default. Rules disabled by default are listed.
 dotnet_analyzer_diagnostic.category-roslynator.severity = warning
 dotnet_diagnostic.RCS1018.severity = warning
@@ -127,7 +119,6 @@ dotnet_diagnostic.RCS1140.severity = none
 dotnet_diagnostic.RCS1141.severity = none
 dotnet_diagnostic.RCS1194.severity = none
 
-# Meziantou
 MA0134.report_discarded = true
 MA0053.public_class_should_be_sealed = true
 dotnet_diagnostic.MA0053.severity = warning
@@ -141,6 +132,5 @@ dotnet_diagnostic.MA0008.severity = none
 dotnet_diagnostic.MA0026.severity = none
 dotnet_diagnostic.MA0048.severity = none
 
-# File header
 file_header_template = SPDX-FileCopyrightText: 2026 Thomas Fazzari\nSPDX-License-Identifier: AGPL-3.0-or-later
 dotnet_diagnostic.IDE0073.severity = warning

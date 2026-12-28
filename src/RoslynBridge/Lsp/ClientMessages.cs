@@ -3,7 +3,6 @@
 
 namespace RoslynBridge.Lsp;
 
-/// <param name="Capabilities">Kept as JSON, as the bridge shows them as they are.</param>
 internal sealed record InitializeAnswer(JsonElement? Capabilities = null);
 
 internal sealed record ConfigurationParams(JsonElement[] Items);
@@ -16,7 +15,8 @@ internal sealed record Registration(string Id, string Method);
 
 internal sealed record RegistrationParams(Registration[] Registrations);
 
-// The misspelling is part of the LSP 3.17 protocol
+// The misspelling is part of the LSP 3.18 protocol
+// https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/#unregister-capability-arrow_right_hook
 internal sealed record UnregistrationParams(
     [property: JsonPropertyName("unregisterations")] Registration[] Unregisterations
 );

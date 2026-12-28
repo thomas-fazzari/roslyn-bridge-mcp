@@ -8,9 +8,6 @@ using Microsoft.CodeAnalysis.Operations;
 
 namespace RoslynBridge.Extension;
 
-/// <summary>
-/// Filters calls through base or interface members whose static receiver type cannot hold the target type.
-/// </summary>
 internal static class ReceiverFilter
 {
     /// <returns>True unless the static type of the receiver at <paramref name="location"/> cannot hold a <paramref name="target"/>.</returns>

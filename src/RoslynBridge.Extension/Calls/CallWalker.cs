@@ -9,7 +9,6 @@ using Microsoft.CodeAnalysis.Operations;
 namespace RoslynBridge.Extension;
 
 /// <param name="Callee">The member as declared. See <see cref="CallWalker.Normalize"/>.</param>
-/// <param name="Site">The token or syntax node that the call is reported at.</param>
 /// <param name="Receiver">The static receiver type of the call, when known.</param>
 internal readonly record struct CallSite(
     ISymbol Callee,
@@ -19,33 +18,18 @@ internal readonly record struct CallSite(
 
 internal enum CallScope
 {
-    /// <summary>
-    /// Every call, for the callees of a member.
-    /// </summary>
     AllCalls = 0,
 
-    /// <summary>
-    /// Only the calls that FindCallers misses, so that they complete its result.
-    /// </summary>
     MissedByFindCallers = 1,
 }
 
 internal enum CallOrigin
 {
-    /// <summary>
-    /// A call that FindCallers reports.
-    /// </summary>
     FoundByRoslyn = 0,
 
-    /// <summary>
-    /// A call that the compiler inserts, which FindCallers misses.
-    /// </summary>
     Implicit = 1,
 }
 
-/// <summary>
-/// Collects the calls of an operation tree, including those the compiler inserts without call syntax.
-/// </summary>
 internal sealed class CallWalker(CallScope scope) : OperationWalker
 {
     // Roslyn keeps the operator true/false of && and || on the internal BinaryOperation class
@@ -255,7 +239,6 @@ internal sealed class CallWalker(CallScope scope) : OperationWalker
         base.VisitDeconstructionAssignment(operation);
     }
 
-    // The site is the type of the pattern, or its opening parenthesis without a type
     public override void VisitRecursivePattern(IRecursivePatternOperation operation)
     {
         Add(
@@ -376,7 +359,6 @@ internal sealed class CallWalker(CallScope scope) : OperationWalker
             .Select(declarator => declarator.Symbol.Type);
     }
 
-    // The method that runs is the implementation of the interface member, or a Dispose of a ref struct
     private static IMethodSymbol? DisposeOf(
         ITypeSymbol type,
         bool isAsynchronous,
@@ -429,7 +411,6 @@ internal sealed class CallWalker(CallScope scope) : OperationWalker
             : dispose;
     }
 
-    // The keyword of the clause, or the first token of a second ordering
     private static SyntaxToken QueryToken(SyntaxNode syntax) =>
         syntax is OrderingSyntax { Parent: OrderByClauseSyntax clause } ordering
         && clause.Orderings[0] == ordering
@@ -454,7 +435,6 @@ internal sealed class CallWalker(CallScope scope) : OperationWalker
             _ => syntax.GetFirstToken(),
         };
 
-    // The ^ of an index, the .. of a range, otherwise the first token of the argument
     private static SyntaxToken IndexToken(SyntaxNode syntax) =>
         FirstArgument(syntax) switch
         {

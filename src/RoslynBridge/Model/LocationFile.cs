@@ -7,9 +7,6 @@ internal sealed record WorkspaceLocationFile(WorkspaceFilePath File);
 
 internal sealed record ExternalLocationFile(string Uri);
 
-/// <summary>
-/// The file of a result location.
-/// </summary>
 internal readonly union LocationFile(WorkspaceLocationFile, ExternalLocationFile)
 {
     /// <summary>

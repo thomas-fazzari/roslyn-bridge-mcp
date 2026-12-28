@@ -6,9 +6,6 @@ using RoslynBridge.Lsp.Protocol;
 
 namespace RoslynBridge.Lsp;
 
-/// <summary>
-/// The requests that the bridge's extension answers inside the Roslyn process.
-/// </summary>
 internal sealed partial class RoslynExtension(RoslynRpc rpc, ILogger logger)
 {
     internal const string REFERENCES_MESSAGE = "RoslynBridge.Extension.ReferencesHandler";
@@ -132,9 +129,6 @@ internal sealed partial class RoslynExtension(RoslynRpc rpc, ILogger logger)
         return completed is ToolError error ? HandlerFailure(RENAME_MESSAGE, error) : completed;
     }
 
-    /// <summary>
-    /// Finds the declarations of some files that no live code uses.
-    /// </summary>
     /// <param name="files">C# files.</param>
     public async Task<Result<UnusedReport>> FindUnusedAsync(
         IReadOnlyCollection<WorkspaceFilePath> files,
@@ -148,7 +142,6 @@ internal sealed partial class RoslynExtension(RoslynRpc rpc, ILogger logger)
             );
         }
 
-        // A failure of this long search says nothing about the other handlers, so they stay active
         var searched = await rpc.RequestAsync<ExtensionDispatch>(
             LspMethods.WORKSPACE_DISPATCH_EXTENSION_MESSAGE,
             new JsonObject
@@ -224,7 +217,6 @@ internal sealed partial class RoslynExtension(RoslynRpc rpc, ILogger logger)
         return ReadAnswer<EditCheck>(dispatched);
     }
 
-    // Disable a failed handler only if Roslyn did not cancel the request.
     private async Task<ExtensionLookup<T>> DispatchWithFallbackAsync<T>(
         string messageName,
         DocumentPosition position,
@@ -315,7 +307,6 @@ internal sealed partial class RoslynExtension(RoslynRpc rpc, ILogger logger)
         return Result.Success;
     }
 
-    // A broken handler would fail every request the same way, so one warning per handler is enough
     private void DisableHandler(string messageName, string reason)
     {
         if (_activeMessages.TryRemove(messageName, out _))

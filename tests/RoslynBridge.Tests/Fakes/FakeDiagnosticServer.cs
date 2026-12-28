@@ -6,9 +6,6 @@ using RoslynBridge.Lsp.Protocol;
 
 namespace RoslynBridge.Tests.Fakes;
 
-/// <summary>
-/// Answers <c>unchanged</c> to a known result id, as Roslyn does while a document stays the same.
-/// </summary>
 internal static class FakeDiagnosticServer
 {
     internal const string RESULT_ID = "report-1";

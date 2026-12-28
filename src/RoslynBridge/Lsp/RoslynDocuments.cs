@@ -7,9 +7,6 @@ using RoslynBridge.Telemetry;
 
 namespace RoslynBridge.Lsp;
 
-/// <summary>
-/// The open documents and the workspace files, as Roslyn last received them.
-/// </summary>
 /// <remarks>
 /// Calls may run concurrently.
 /// </remarks>
@@ -83,9 +80,6 @@ internal sealed partial class RoslynDocuments(
         return await OpenCoreAsync(file, paths.Listings(), cancellationToken);
     }
 
-    /// <summary>
-    /// Opens the documents one at a time, so their versions stay in order.
-    /// </summary>
     public async Task<Result<List<string>>> OpenAllAsync(
         IReadOnlyCollection<WorkspaceFilePath> files,
         CancellationToken cancellationToken
@@ -177,7 +171,6 @@ internal sealed partial class RoslynDocuments(
         return _workspaceFiles.Files.ToArray();
     }
 
-    /// <param name="listings">Shared by the documents of one batch, which repeat their folders.</param>
     private async Task<Result<string>> OpenCoreAsync(
         WorkspaceFilePath path,
         FolderListings listings,
@@ -313,7 +306,6 @@ internal sealed partial class RoslynDocuments(
                 Encoding.UTF8,
                 detectEncodingFromByteOrderMarks: true
             );
-            // A file never holds more UTF-16 code units than bytes
             var builder = new StringBuilder(
                 (int)Math.Min(stream.Length, MAXIMUM_DOCUMENT_CHARACTERS)
             );

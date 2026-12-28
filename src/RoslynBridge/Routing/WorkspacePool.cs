@@ -33,9 +33,6 @@ internal sealed partial class WorkspacePool(
 
     internal Action? OnWait { get; set; }
 
-    /// <summary>
-    /// Loads the launch directory before the first call, as in single-workspace mode.
-    /// </summary>
     public async Task PreloadAsync()
     {
         if (access.Resolve(workspace: null).IsError(out _, out var location))
@@ -191,7 +188,6 @@ internal sealed partial class WorkspacePool(
             if (open.Calls > 0 || open.Closing is not null)
                 return;
 
-            // Keep the load for a retry if the first call timed out.
             if (open.IsLoading)
                 open.IdleTimer?.Change(IdleTimeout, Timeout.InfiniteTimeSpan);
             else
@@ -200,7 +196,6 @@ internal sealed partial class WorkspacePool(
     }
 
     // Callers hold the lock.
-    // Parallel calls to one new workspace share the room of a single close
     private Task MakeRoom()
     {
         if (_open.Values.FirstOrDefault(static open => open.Closing is not null) is { } closing)
@@ -211,7 +206,7 @@ internal sealed partial class WorkspacePool(
             : _changed.Task;
     }
 
-    // Callers hold the lock. Evict loading workspaces last to avoid wasting the load.
+    // Callers hold the lock.
     private (WorkspaceLocation Location, OpenWorkspace Workspace)? LeastRecentlyUsed() =>
         _open
             .Where(static entry => entry.Value is { Calls: 0, Closing: null })

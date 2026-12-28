@@ -5,9 +5,6 @@ using Microsoft.Extensions.Logging;
 
 namespace RoslynBridge.Lsp;
 
-/// <summary>
-/// The workspace files that Roslyn last received, and the paths that the file watcher reported since.
-/// </summary>
 /// <remarks>
 /// The connection reads and synchronizes the files under its document lock. Watcher events and creation marks arrive on other threads.
 /// </remarks>
@@ -120,7 +117,6 @@ internal sealed partial class WorkspaceFileTracker(WorkspacePaths paths, ILogger
         var scanRequested =
             Interlocked.Exchange(ref _scanRequested, 0) != 0 || WatcherFailure is not null;
         var rescan = scanRequested || RequiresRescan(changedPaths);
-        // A failed or canceled synchronization sends the same changes again on the next call
         Result synchronized;
         try
         {
@@ -142,7 +138,7 @@ internal sealed partial class WorkspaceFileTracker(WorkspacePaths paths, ILogger
 
     public void Dispose() => _watcher?.Dispose();
 
-    // A change signal remains valid when size and timestamp are preserved
+    // A watcher signal is a change even when size and timestamp match
     private static FileEventType? Classify(
         FileStamp? previous,
         FileStamp? current,
@@ -266,7 +262,6 @@ internal sealed partial class WorkspaceFileTracker(WorkspacePaths paths, ILogger
         var directories = new HashSet<string>(StringComparer.Ordinal);
         foreach (var file in _files.Keys)
         {
-            // Once a directory is present, its parents are too
             var directory = Path.GetDirectoryName(file.FullPath);
             while (
                 directory is not null
@@ -309,8 +304,8 @@ internal sealed partial class WorkspaceFileTracker(WorkspacePaths paths, ILogger
         RequestScan();
     }
 
-    // Windows stops on any other error, Linux on a watch limit (IOException). macOS reports dropped events
-    // as an IOException, and an unreadable folder as UnauthorizedAccessException, with the watcher running
+    // Windows stops on any other error. Linux stops on a watch limit (IOException) and keeps running on an
+    // unreadable folder (UnauthorizedAccessException). macOS reports dropped events as IOException.
     private bool StopsWatching(Exception exception) =>
         exception is not InternalBufferOverflowException
         && (

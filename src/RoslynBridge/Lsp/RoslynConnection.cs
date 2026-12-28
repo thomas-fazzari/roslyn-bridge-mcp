@@ -89,7 +89,6 @@ internal sealed partial class RoslynConnection : IAsyncDisposable
         WorkspaceEditHandler onEdit,
         CancellationToken cancellationToken
     ) =>
-        // Roslyn sends these requests over the connection that runs the command
         _callbacks.RoutingEditsAsync(onEdit, () =>
             _rpc.RequestAsync<JsonElement?>(
                 LspMethods.WORKSPACE_EXECUTE_COMMAND,

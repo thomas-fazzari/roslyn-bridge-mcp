@@ -5,9 +5,6 @@ using RoslynBridge.Lsp.Protocol;
 
 namespace RoslynBridge.Lsp;
 
-/// <summary>
-/// The LSP requests of the tools, with typed answers.
-/// </summary>
 internal static class LspRequests
 {
     extension(RoslynConnection connection)
@@ -169,9 +166,6 @@ internal static class LspRequests
                 cancellationToken
             );
 
-        /// <summary>
-        /// False when Roslyn cannot rename the symbol at the position.
-        /// </summary>
         public async Task<Result<bool>> PrepareRenameAsync(
             DocumentPosition position,
             CancellationToken cancellationToken

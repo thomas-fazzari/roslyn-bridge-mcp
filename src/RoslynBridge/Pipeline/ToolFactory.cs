@@ -38,8 +38,8 @@ internal static class ToolFactory
             }
         );
 
-    // The SDK registers an enum converter that accepts integers.
-    // The first converter wins, even over an attribute
+    // The SDK registers an enum converter that accepts integers (see https://github.com/modelcontextprotocol/csharp-sdk/issues/2071)
+    // The first converter wins, even over a type attribute
     private static JsonSerializerOptions CreateSerializerOptions()
     {
         var options = new JsonSerializerOptions(McpJsonUtilities.DefaultOptions);

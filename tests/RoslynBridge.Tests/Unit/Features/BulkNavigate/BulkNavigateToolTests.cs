@@ -62,7 +62,6 @@ public sealed class BulkNavigateToolTests : TempWorkspaceTests
                 server.Handle = async (_, parameters) =>
                 {
                     var line = LineOf(parameters);
-                    // The first query finishes last, so the order cannot be the order of completion
                     if (line == 1)
                     {
                         await othersAnswered.Task;
@@ -350,7 +349,6 @@ public sealed class BulkNavigateToolTests : TempWorkspaceTests
 
     private JsonArray Found(string file) => [Location(Path.Combine(Root, file))];
 
-    // Each file name is long enough that two of these sections cannot share a response
     private JsonArray LargeFound() =>
         [
             .. Enumerable

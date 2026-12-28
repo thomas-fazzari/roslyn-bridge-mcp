@@ -133,7 +133,6 @@ public sealed class CodeActionToolTests : TempWorkspaceTests
             FakeServer(server =>
                 server.Handle = (method, _) =>
                 {
-                    // A crash while synchronizing fails the call, while the diagnostics after it ignore one
                     if (method is LspMethods.TEXT_DOCUMENT_GET_PROJECT_CONTEXTS)
                         server.Crash();
 
@@ -193,7 +192,6 @@ public sealed class CodeActionToolTests : TempWorkspaceTests
         await AssertFileTextAsync(path, "class A {}");
     }
 
-    // Each edit starts with a valid change, so a write before the fault would show
     [Fact]
     public async Task CodeActionListingHidesSuppressionsButKeepsTheIndexesAsync()
     {

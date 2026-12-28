@@ -37,9 +37,6 @@ internal static class ProjectSettingsValidator
         return faults;
     }
 
-    /// <summary>
-    /// A folder name has no path separator.
-    /// </summary>
     public static bool IsFolderName(string? value) =>
         !string.IsNullOrWhiteSpace(value) && !value.AsSpan().ContainsAny('/', '\\');
 

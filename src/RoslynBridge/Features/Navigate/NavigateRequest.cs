@@ -10,7 +10,6 @@ internal closed record NavigateRequest(Paging Page) : ToolRequest
 {
     public override Paging Page { get; } = Page;
 
-    // source and members read the declaration that contains a line, so they need no character
     public static Result<NavigateRequest> From(
         NavigationAction action,
         (string? Symbol, string? File, int? Line, int? Character) target,
@@ -90,7 +89,6 @@ internal sealed record AtSymbolRequest(
 {
     public override CallPolicy Policy => new QueuedCall(Action.ToLspAction());
 
-    // Hierarchy and impact start from the declaration, and type hierarchies take a type
     public SymbolLookup Lookup =>
         new(
             PrefersTypes: Action is SymbolAction.Subtypes or SymbolAction.Supertypes,

@@ -93,7 +93,6 @@ internal static class TextPreview
         ];
     }
 
-    // Too large to diff, but a line-by-line comparison is linear and exact when no line was added
     private static List<LineBlock>? AlignedLines(string oldText, string newText)
     {
         var oldLines = TextLines.GetLines(oldText);
@@ -143,7 +142,6 @@ internal static class TextPreview
         return chunks;
     }
 
-    // Keeps the line break, so a changed line ending counts as a changed line
     private static ReadOnlySpan<char> Line(string text, List<LineSpan> lines, int line) =>
         text.AsSpan()[lines[line].Start..LineOffset(text, lines, line + 1)];
 

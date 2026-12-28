@@ -15,19 +15,12 @@ internal static class CallItems
             ? method.ContainingType
             : symbol;
 
-    /// <summary>
-    /// Whether only source-generated documents declare the symbol, so that no item can locate it.
-    /// </summary>
     public static bool IsOnlyGenerated(ISymbol declared, Solution solution) =>
         declared.DeclaringSyntaxReferences.All(solution.IsGenerated);
 
-    /// <summary>
-    /// An item that names <paramref name="shown"/> and has no location.
-    /// </summary>
     public static SymbolEntry CreateUnlocated(ISymbol shown) =>
         new(shown.MemberName, shown.LspKind, Location: null);
 
-    /// <param name="declared">See <see cref="DeclaringSymbol"/>.</param>
     /// <param name="near">A part of a partial symbol in this tree is preferred.</param>
     /// <returns>Null when the declaration is not in a document with a path.</returns>
     public static async Task<SymbolEntry?> CreateAsync(

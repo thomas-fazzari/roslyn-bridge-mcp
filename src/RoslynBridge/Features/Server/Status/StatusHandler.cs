@@ -76,7 +76,6 @@ internal sealed class StatusHandler(SettingsMonitor settings, RoslynSession sess
                 .Order(StringComparer.Ordinal),
         ];
 
-    // The line already names the project, so its absolute path in the message adds nothing
     private static string Message(ProjectIssue issue) =>
         issue.Project.WorkspaceFile is { } file
             ? issue.Message.Replace(file.FullPath, issue.Project.Text, StringComparison.Ordinal)

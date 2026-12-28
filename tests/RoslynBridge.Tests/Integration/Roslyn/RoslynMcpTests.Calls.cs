@@ -36,7 +36,6 @@ public sealed partial class RoslynMcpTests
             )
         );
 
-        // A search that cascades through Shape.Area would also list the sibling override's call
         references
             .Should()
             .Contain(line => line.Contains("square.Area()", StringComparison.Ordinal));
@@ -66,7 +65,6 @@ public sealed partial class RoslynMcpTests
             new LspRequest { Action = LspAction.Callers, Symbol = "Lease.Dispose" }
         );
 
-        // A sealed Lease is never an IHandle, so Hold and the declaration in Keep cannot reach it
         callers
             .Should()
             .Be(
@@ -111,7 +109,6 @@ public sealed partial class RoslynMcpTests
             new LspRequest { Action = LspAction.Callees, Symbol = "ObjectUse.ObjectUse()" }
         );
 
-        // The explicit new object() counts, the implicit base() of the constructor does not
         callees.Should().Be("no callees\n1 callees outside the workspace omitted");
     }
 
@@ -159,7 +156,6 @@ public sealed partial class RoslynMcpTests
             new LspRequest { Action = LspAction.Implementation, Symbol = "IGreeter" }
         );
 
-        // The regex generator adds a second partial declaration of Matcher
         implementations
             .Should()
             .Be(
@@ -195,8 +191,6 @@ public sealed partial class RoslynMcpTests
             new LspRequest { Action = LspAction.Reads, Symbol = "Box.Size" }
         );
 
-        // Box.Size implements ISized.Size for Crate. A highlight from the file's first reference,
-        // which goes through ISized, would miss box.Size
         references.Should().Be($"{BOX_FILE} 17:54 19:45");
         reads.Should().Be($"{BOX_FILE} 17:54 19:45");
     }
@@ -321,8 +315,6 @@ public sealed partial class RoslynMcpTests
             await workspace.AtAsync(LspAction.Callers, GENERICS_FILE, "Take() => []")
         );
 
-        // SealedRepo<T> and StructRepo<T> implement IRepo<T> but not IOtherRepo<T>;
-        // IntOnlyRepo<TTag> and ConcreteIntRepo match IRepo<int> and open IRepo<T> but not IRepo<string>
         sealedCallers
             .Should()
             .Be(
@@ -463,7 +455,6 @@ public sealed partial class RoslynMcpTests
             await workspace.AtAsync(LspAction.Callers, NESTED_FILE, "this[int index] =>")
         );
 
-        // Neither await nor [^1] should climb into Take(...) or the enclosing local variable
         getAwaiter
             .Should()
             .Be(

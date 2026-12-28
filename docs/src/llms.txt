@@ -25,8 +25,8 @@ up to 20 paths. This applies to file in navigate, bulk_navigate, symbols and
 edit, and to diagnostics and unused symbols without glob characters, but not to
 newName.
 Inputs and results use one-based lines and one-based UTF-16 characters, so
-returned positions can be reused as inputs. Raw LSP requests keep zero-based
-coordinates.
+returned positions can be reused as inputs. Raw Language Server Protocol (LSP)
+requests keep zero-based coordinates.
 
 Results are compact text lines. Failed calls start with "error CODE: message"
 and set isError. Raw LSP results and capabilities are JSON.
@@ -54,10 +54,10 @@ Without --allow-workspace, tools reject workspace with invalid_request.
 
 CONTENTS
 --------
-DIAGNOSTICS - File and glob scans, result fields, limits and verification.
-SYMBOL NAVIGATION - Definitions, references, call and type hierarchies, hover, expression facts, symbols, unused code, bulk navigation.
-SEMANTIC EDITS - Rename and code action preview/apply sequences, stale proposals.
-SESSION AND RAW REQUESTS - Status, capabilities, reload and raw requests.
+DIAGNOSTICS: File and glob scans, result fields, limits and verification.
+SYMBOL NAVIGATION: Definitions, references, call and type hierarchies, hover, expression facts, symbols, unused code, bulk navigation.
+SEMANTIC EDITS: Rename and code action preview/apply sequences, stale proposals.
+SESSION AND RAW REQUESTS: Status, capabilities, reload and raw requests.
 
 SETUP
 -----
@@ -192,27 +192,27 @@ near it on the line, the message names that symbol and its position. Send that
 position back.
 
 Replace action with:
-type_definition - Find the symbol's type definition.
-implementation - Find implementations of an interface or abstract member.
-references - Find the references to a symbol. Use definition for its declaration.
-reads - Find the references that read a field, property, local, parameter or event.
-writes - Find the references that write it.
-callers - Find the methods that call this method, with their call sites,
+type_definition: Find the symbol's type definition.
+implementation: Find implementations of an interface or abstract member.
+references: Find the references to a symbol. Use definition for its declaration.
+reads: Find the references that read a field, property, local, parameter or event.
+writes: Find the references that write it.
+callers: Find the methods that call this method, with their call sites,
   including calls through the base or interface members it implements and
   calls that the compiler inserts, such as the Dispose of a foreach.
-callees - Find the methods this method calls, with the call sites in its file,
+callees: Find the methods this method calls, with the call sites in its file,
   including calls that the compiler inserts.
-supertypes - Find the base types and interfaces of a type.
-subtypes - Find the types that derive from or implement a type.
-hover - Read type information and documentation.
-expression - Read what the compiler knows about the expression or declared name
+supertypes: Find the base types and interfaces of a type.
+subtypes: Find the types that derive from or implement a type.
+hover: Read type information and documentation.
+expression: Read what the compiler knows about the expression or declared name
   at a position: its type, conversion, constant and chosen overload. hover
   describes the symbol, while expression describes this use of it. Name a
   symbol to read its declaration.
-source - Read the declaration's saved text with its documentation comment.
-members - List the members a type declares, across its partial declarations.
+source: Read the declaration's saved text with its documentation comment.
+members: List the members a type declares, across its partial declarations.
   Add inherited: true to also list what its base classes in the workspace pass on.
-impact - In one call, gather the references, callers and implementations of a
+impact: In one call, gather the references, callers and implementations of a
   member, or the references and subtypes of a type.
 
 source and members also accept a file and a line without a character. They then

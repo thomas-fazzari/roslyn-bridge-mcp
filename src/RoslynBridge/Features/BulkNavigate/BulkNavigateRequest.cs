@@ -6,7 +6,6 @@ using RoslynBridge.Contracts;
 
 namespace RoslynBridge.Features.BulkNavigate;
 
-/// <param name="Queries">The queries as the call sends them, so an invalid one fails only its section.</param>
 internal sealed record BulkNavigateRequest(
     IReadOnlyList<BulkQuery> Queries,
     bool Context,

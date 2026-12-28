@@ -19,8 +19,7 @@ public sealed class LspAccessTests : TempWorkspaceTests
 
     private readonly ConcurrentQueue<(string File, int Line)> _highlightRequests = new();
 
-    // A.cs line 1 is a write, 2 a read and 3 a write. B.cs line 1 and 2 are reads, 3 is a declaration,
-    // and line 4 has no highlight. Lines are zero-based, as in LSP.
+    // Lines are zero-based, as in LSP.
     private readonly Dictionary<string, (int Line, int Kind)[]> _highlights = new(
         StringComparer.Ordinal
     )

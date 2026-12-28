@@ -22,7 +22,6 @@ public sealed partial class RoslynMcpTests
 
         var applied = await workspace.CallAsync(Renaming("Shadow.source", "target"));
 
-        // Only net11.0 has the local that hides the field, and both frameworks share the line
         applied.Should().BeApplied();
         (await workspace.ReadFileAsync(SHADOW_TEST_FILE))
             .Should()
@@ -85,7 +84,6 @@ public sealed partial class RoslynMcpTests
         );
         var applied = await workspace.CallAsync(Renaming("Texts.Prefix", "Start"));
 
-        // Each target framework has its own copy of the generated call
         callers.Should().Be("generated code: 2 more omitted. Use lsp request to list them.");
         applied.Should().BeApplied();
         applied
@@ -172,7 +170,6 @@ public sealed partial class RoslynMcpTests
 
         var applied = await workspace.CallAsync(Renaming("Primary.Load", "Read"));
 
-        // Source is another class in each framework, so no text of the shared line fits both
         applied.Should().Contain($"breaks net10.0: {SETTINGS_TEST_FILE} 36:41 CS0117 ");
     }
 

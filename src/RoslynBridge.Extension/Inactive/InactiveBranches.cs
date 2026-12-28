@@ -8,17 +8,11 @@ using Microsoft.CodeAnalysis.Text;
 
 namespace RoslynBridge.Extension;
 
-/// <summary>
-/// The documents of a file, one per framework or project that compiles it, and places in its inactive code.
-/// </summary>
 internal sealed record InactiveSites(
     IReadOnlyList<Document> Documents,
     IReadOnlyList<int> Positions
 );
 
-/// <summary>
-/// The solution with other preprocessor symbols, which compile <c>#if</c> branches that no loaded framework does.
-/// </summary>
 /// <param name="Label">The preprocessor symbols that the branch needs, such as <c>!DEBUG</c>.</param>
 internal sealed record Variant(
     Solution Solution,
@@ -27,9 +21,6 @@ internal sealed record Variant(
     IReadOnlyList<InactiveSites> Sites
 );
 
-/// <summary>
-/// The compiled variants of one solution, so that the searches of one call share them.
-/// </summary>
 internal sealed class VariantCache
 {
     private readonly ConcurrentDictionary<string, Lazy<Solution>> _solutions = new(
@@ -48,9 +39,6 @@ internal static class InactiveBranches
     // Each variant compiles its projects again
     private const int MAXIMUM_VARIANTS = 8;
 
-    /// <summary>
-    /// The places in the inactive code of <paramref name="projects"/> that hold one of <paramref name="names"/>.
-    /// </summary>
     public static async Task<IReadOnlyList<InactiveSites>> NamingAsync(
         IReadOnlyCollection<string> names,
         IEnumerable<Project> projects,
@@ -114,9 +102,6 @@ internal static class InactiveBranches
         return [.. (common ?? []).Where(span => !span.IsEmpty)];
     }
 
-    /// <summary>
-    /// Compiles the branches that hold <paramref name="sites"/>, one variant per set of changed symbols.
-    /// </summary>
     /// <returns>The variants, and the places whose branch no variant compiles.</returns>
     public static async Task<(
         IReadOnlyList<Variant> Variants,

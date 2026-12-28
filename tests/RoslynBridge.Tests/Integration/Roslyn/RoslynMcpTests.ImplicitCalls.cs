@@ -117,7 +117,6 @@ public sealed partial class RoslynMcpTests
             new LspRequest { Action = LspAction.Callers, Symbol = "Later.Awaiter.GetResult" }
         );
 
-        // The call site is the foreach or await keyword, as for a using
         dispose
             .Should()
             .Be(
@@ -157,7 +156,6 @@ public sealed partial class RoslynMcpTests
             new LspRequest { Action = LspAction.Callers, Symbol = "Items.Select" }
         );
 
-        // The call site is the type of the pattern and the keyword of the query clause
         deconstruct
             .Should()
             .Be(
@@ -195,7 +193,6 @@ public sealed partial class RoslynMcpTests
             new LspRequest { Action = LspAction.Callees, Symbol = "Uses.EverythingAsync" }
         );
 
-        // Only members declared in the workspace are listed. Current and IsCompleted are accesses
         callees
             .Should()
             .Be(
@@ -639,7 +636,6 @@ public sealed partial class RoslynMcpTests
             new LspRequest { Action = LspAction.Callers, Symbol = "ConcreteCounted.Count" }
         );
 
-        // Callers live in Contracts, which does not reference Application, and unrelated interfaces are filtered out
         disposeAsync
             .Should()
             .Be(

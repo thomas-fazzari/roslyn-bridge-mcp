@@ -6,21 +6,17 @@ using RoslynBridge.Lsp.Protocol;
 
 namespace RoslynBridge.Symbols;
 
-// Explains a name that matches no declaration, with the nearest candidates
 internal sealed partial class SymbolResolver
 {
     private const int MAXIMUM_SUGGESTIONS = 10;
     private const int MAXIMUM_TYPO_DISTANCE = 3;
 
-    // One shared word, such as Get, matches too many members
     private const int MINIMUM_SHARED_WORDS = 2;
 
     private static readonly Result<ContainerLookup> _noContainer = (ContainerLookup)
         NoContainer.Instance;
 
-    // An unreadable candidate file must not hide the error that the suggestions explain
-    // A failed Roslyn request has an RPC code, so it reaches the caller
-    private static bool IsUnreadable(ToolError error) =>
+    private static bool CanSkipCandidate(ToolError error) =>
         error
             is { Code: ErrorCodes.IO or ErrorCodes.INVALID_REQUEST }
                 or { Code: ErrorCodes.LSP }
@@ -50,7 +46,6 @@ internal sealed partial class SymbolResolver
 
         var suggested = container switch
         {
-            // From other types, only a member with the exact name suggests the caller named the wrong type
             KnownContainer known => await SuggestionsAsync(
                 name,
                 known.Members,
@@ -69,7 +64,6 @@ internal sealed partial class SymbolResolver
 
         return container switch
         {
-            // When only the parameters differ, the type has the member
             KnownContainer known when !known.Members.Exists(member => IsNamed(member, name)) =>
                 MissingMember(text, known, name, suggestions),
             UnknownContainer unknown
@@ -140,19 +134,18 @@ internal sealed partial class SymbolResolver
             cancellationToken
         );
         if (symbolFiles.IsError(out var documentsError, out var documents))
-            return IsUnreadable(documentsError) ? _noContainer : documentsError;
+            return CanSkipCandidate(documentsError) ? _noContainer : documentsError;
 
         var types = FindDeclarations(documents, container).ToList();
         if (types.Count > 0)
         {
             var memberLookup = await MemberMatchesAsync(types, cancellationToken);
             if (memberLookup.IsError(out var membersError, out var members))
-                return IsUnreadable(membersError) ? _noContainer : membersError;
+                return CanSkipCandidate(membersError) ? _noContainer : membersError;
 
             return (ContainerLookup)new KnownContainer(container, members);
         }
 
-        // The container may be a namespace, which declares no members of its own
         if (matches.Exists(match => IsNamed(match, name)))
             return _noContainer;
 
@@ -210,7 +203,6 @@ internal sealed partial class SymbolResolver
     {
         var requested = new RequestedName(name);
         var close = Nearest(preferred, requested, byWords: false).ToList();
-        // Shared words help only when no member is close in spelling
         var nearest = (close.Count > 0 ? close : Nearest(preferred, requested, byWords: true))
             .Concat(Nearest(matches, requested, byWords: false))
             .Distinct()
@@ -218,7 +210,7 @@ internal sealed partial class SymbolResolver
             .ToList();
         var lookup = await DeclarationsAtAsync(nearest, cancellationToken);
         if (lookup.IsError(out var error, out var declarations))
-            return IsUnreadable(error) ? new List<SymbolItem>() : error;
+            return CanSkipCandidate(error) ? new List<SymbolItem>() : error;
 
         return nearest
             .Select(position => declarations.GetValueOrDefault(position))
@@ -295,7 +287,6 @@ internal sealed partial class SymbolResolver
         }
     }
 
-    // Computed once per lookup, as every candidate is compared with it
     private sealed class RequestedName(string name)
     {
         public string Name => name;
@@ -304,7 +295,6 @@ internal sealed partial class SymbolResolver
 
         public HashSet<string> Words { get; } = WordsOf(name);
 
-        // PascalCase words
         public static HashSet<string> WordsOf(string name)
         {
             var words = new HashSet<string>(StringComparer.OrdinalIgnoreCase);

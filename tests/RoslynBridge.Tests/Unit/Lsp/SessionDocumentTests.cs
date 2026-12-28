@@ -156,23 +156,20 @@ public sealed class SessionDocumentTests : TempWorkspaceTests
         await WriteFileAsync(Root, "Existing.cs", "class Existing {}");
         var removed = await WriteFileAsync(Root, "Removed.cs", "class Removed {}");
         var loadGate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        FakeRoslynServer? server = null;
+        var launched = new TaskCompletionSource<FakeRoslynServer>(
+            TaskCreationOptions.RunContinuationsAsynchronously
+        );
         await using var session = CreateSession(
             Root,
             FakeServer(created =>
             {
-                server = created;
                 created.ProjectLoad = loadGate.Task;
+                launched.SetResult(created);
             })
         );
 
         var startTask = session.EnsureStartedAsync(cancellationToken);
-        // Wait until initialize completed and the server is loading projects
-        while (server is null)
-        {
-            await Task.Yield();
-        }
-
+        var server = await launched.Task.WaitAsync(cancellationToken);
         await server.Initialized.WaitAsync(cancellationToken);
         var added = await WriteFileAsync(Root, "Added.cs", "class Added {}");
         File.Delete(removed);
@@ -260,7 +257,6 @@ public sealed class SessionDocumentTests : TempWorkspaceTests
         await using var session = CreateSession(Root, FakeServer(servers.Add));
         (await session.EnsureStartedAsync(TestCt)).ErrorCode().Should().BeNull();
         servers[0].Crash();
-        // Observe the disconnect on the client RPC before sending the next notification
         _ = await session.Connection.RequestAsync<JsonElement?>(
             LspMethods.WORKSPACE_SYMBOL,
             new JsonObject { ["query"] = string.Empty },

@@ -29,7 +29,6 @@ internal sealed partial class WorkspaceEditService
         ".txt",
     }.ToFrozenSet(StringComparer.OrdinalIgnoreCase);
 
-    // Changes to these files can change what an edit means, even when the edit does not touch them
     private static readonly FrozenSet<string> _projectExtensions = new[]
     {
         ".csproj",
@@ -55,14 +54,12 @@ internal sealed partial class WorkspaceEditService
                 document => Convert.ToHexString(SHA256.HashData(document.Original!))
             );
 
-    /// <returns>A stale edit error when a touched file or a project file changed since the snapshot.</returns>
     private Result EnsureCurrent(
         List<EditedDocument> documents,
         WorkspaceSnapshot snapshot,
         CancellationToken cancellationToken
     )
     {
-        // A case-only rename targets the same file under another spelling
         var touched = documents.SelectMany(document =>
             document.CaseOnlyRename
                 ? [document.OriginalPath]

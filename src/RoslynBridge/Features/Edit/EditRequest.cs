@@ -11,7 +11,6 @@ internal closed record EditRequest(bool Apply, Paging Page) : ToolRequest
 
     public abstract LspAction Action { get; }
 
-    // A new edit synchronizes Roslyn itself
     protected virtual ServerPreparation Server => ServerPreparation.Start;
 
     protected virtual FileScope Files => FileScope.CSharp;

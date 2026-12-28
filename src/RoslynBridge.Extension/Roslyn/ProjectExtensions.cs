@@ -8,7 +8,6 @@ namespace RoslynBridge.Extension;
 
 internal static class ProjectExtensions
 {
-    // A project that references one of these assemblies holds tests
     private static readonly string[] _testFrameworks =
     [
         "xunit.",
@@ -50,9 +49,6 @@ internal static class ProjectExtensions
                 .Where(project => project.IsCSharp);
         }
 
-        /// <summary>
-        /// The C# projects that can see any of <paramref name="members"/>.
-        /// </summary>
         public IEnumerable<Project> ProjectsThatSee(
             IEnumerable<ISymbol> members,
             CancellationToken cancellationToken,
@@ -165,9 +161,6 @@ internal static class ProjectExtensions
             return names.Any(name => text.Contains(name, StringComparison.Ordinal));
         }
 
-        /// <summary>
-        /// True for a file named like generated code, such as Form1.Designer.cs.
-        /// </summary>
         public bool HasGeneratedName =>
             document.FilePath is { } path
             && _generatedSuffixes.Any(suffix =>

@@ -10,8 +10,8 @@ public sealed class BridgeOptionsTests : TempWorkspaceTests
 {
     private const string SAMPLES = "samples";
     private const string VENDOR = "vendor";
-    private const int FILE_STARTUP_SECONDS = 300; // as in FileSettings
-    private const int FILE_REQUEST_SECONDS = 90; // as in FileSettings
+    private const int FILE_STARTUP_SECONDS = 300;
+    private const int FILE_REQUEST_SECONDS = 90;
     private const int ARGUMENT_STARTUP_SECONDS = 10;
 
     private const string FILE_SETTINGS = $$"""

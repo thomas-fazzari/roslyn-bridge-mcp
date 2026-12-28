@@ -90,7 +90,6 @@ internal sealed record FrameworkCode([property: JsonPropertyName("framework")] s
 internal sealed record SearchResponse<T>([property: JsonPropertyName("found")] T? Found)
     where T : class;
 
-/// <param name="Locations">Workspace references, in the shape of LSP locations.</param>
 /// <param name="Written">The locations that documentHighlight marks as writes.</param>
 /// <param name="Generated">References in source-generated documents, which are only counted.</param>
 internal sealed record FoundReferences(

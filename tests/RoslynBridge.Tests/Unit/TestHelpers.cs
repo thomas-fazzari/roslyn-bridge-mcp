@@ -56,7 +56,6 @@ internal static class TestHelpers
     public static WorkspaceFilePath Resolved(string root, string file) =>
         new WorkspacePaths(root).Resolve(file).Succeeded();
 
-    // Null for a success, so an assertion on the code fails when no error came back
     public static string? ErrorCode<T>(this Result<T> result) =>
         result is ToolError error ? error.Code : null;
 
