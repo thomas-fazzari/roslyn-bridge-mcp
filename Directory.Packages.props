@@ -10,9 +10,9 @@
     <PackageVersion Include="Fastenshtein" Version="1.1.1" />
     <PackageVersion Include="Microsoft.Extensions.Hosting" Version="11.0.1" />
     <PackageVersion Include="Microsoft.Extensions.FileSystemGlobbing" Version="11.0.1" />
-    <PackageVersion Include="ModelContextProtocol" Version="2.4.1" />
-    <PackageVersion Include="OpenTelemetry.Exporter.OpenTelemetryProtocol" Version="1.21.0" />
-    <PackageVersion Include="OpenTelemetry.Extensions.Hosting" Version="1.21.0" />
+    <PackageVersion Include="ModelContextProtocol" Version="2.5.0" />
+    <PackageVersion Include="OpenTelemetry.Exporter.OpenTelemetryProtocol" Version="1.22.0" />
+    <PackageVersion Include="OpenTelemetry.Extensions.Hosting" Version="1.22.0" />
     <PackageVersion Include="StreamJsonRpc" Version="2.26.154" />
   </ItemGroup>
 
@@ -29,7 +29,7 @@
 
   <ItemGroup Label="Analyzers">
     <PackageVersion Include="Microsoft.CodeAnalysis.BannedApiAnalyzers" Version="5.6.0" />
-    <GlobalPackageReference Include="Roslynator.Analyzers" Version="5.0.1" />
+    <GlobalPackageReference Include="Roslynator.Analyzers" Version="5.1.1" />
     <GlobalPackageReference Include="Meziantou.Analyzer" Version="3.0.338" />
   </ItemGroup>
 </Project>
