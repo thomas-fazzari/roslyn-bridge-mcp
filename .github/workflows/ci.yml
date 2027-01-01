@@ -55,7 +55,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7.0.1
-      - uses: jdx/mise-action@v5.6.0
+      - uses: jdx/mise-action@v5.8.0
         with:
           github_token: ${{ secrets.GITHUB_TOKEN }}
       - run: mise run install
@@ -75,7 +75,7 @@ jobs:
       CONFIGURATION: Release
     steps:
       - uses: actions/checkout@v7.0.1
-      - uses: jdx/mise-action@v5.6.0
+      - uses: jdx/mise-action@v5.8.0
         with:
           github_token: ${{ secrets.GITHUB_TOKEN }}
           install_args: dotnet powershell
@@ -97,7 +97,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7.0.1
-      - uses: jdx/mise-action@v5.6.0
+      - uses: jdx/mise-action@v5.8.0
         with:
           github_token: ${{ secrets.GITHUB_TOKEN }}
           install_args: dotnet powershell
@@ -150,7 +150,7 @@ jobs:
       contents: write
     steps:
       - uses: actions/checkout@v7.0.1
-      - uses: jdx/mise-action@v5.6.0
+      - uses: jdx/mise-action@v5.8.0
         with:
           github_token: ${{ secrets.GITHUB_TOKEN }}
           install_args: powershell
@@ -175,7 +175,7 @@ jobs:
       id-token: write
     steps:
       - uses: actions/checkout@v7.0.1
-      - uses: jdx/mise-action@v5.6.0
+      - uses: jdx/mise-action@v5.8.0
         with:
           github_token: ${{ secrets.GITHUB_TOKEN }}
           install_args: dotnet powershell

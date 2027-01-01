@@ -9,12 +9,12 @@ DOTNET_NOLOGO = "true"
 DO_NOT_TRACK = "1"
 
 [tools]
-"dotnet:csharpier" = "1.4.2"
+"dotnet:csharpier" = "1.4.3"
 "github:PowerShell/PSScriptAnalyzer" = { version = "1.25.0", asset_pattern = "PSScriptAnalyzer.*.nupkg", format = "zip" }
 "github:rust-lang/mdBook" = "0.5.4"
-hk = "2.16.0"
+hk = "2.19.0"
 powershell = "7.7.1"
-rumdl = "v0.4.1"
+rumdl = "v0.4.5"
 
 [task_config]
 shell = "pwsh -NoProfile -Command"
